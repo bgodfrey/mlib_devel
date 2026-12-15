@@ -1,9 +1,9 @@
 // casper_dsp_v2005.v -- GENERATED, do not edit.
 // Verilog-2005 version of the casper_dsp library for Quartus Prime Lite.
 // Regenerate with scilab_library/utils/make_quartus_lib.py (see its docstring).
-//   casper_dsp commit : f342ec6215cb
+//   casper_dsp commit : 458070dbc6d6
 //   sv2v              : sv2v v0.0.13
-//   source hash       : a83ee8ee125f797c94211e5b8150f992e67d795ce192d298922197b2daf1b735
+//   source hash       : f576910d57812ae91286118e9642acffa5659a5c8205fbf6aba83214b8c48ecc
 module simple_bram_vacc (
 	clk,
 	new_acc,
@@ -4556,6 +4556,7 @@ module bi_real_unscr_4x (
 	);
 	wire den_en = (AS != 0 ? den : 1'b1);
 	wire [W - 1:0] h0_w [0:1];
+	wire [W - 1:0] h1_w [0:1];
 	wire [W - 1:0] dly_w [0:1];
 	wire [(4 * W) - 1:0] ch_w;
 	wire sync_d2;
@@ -4565,6 +4566,7 @@ module bi_real_unscr_4x (
 		for (_gv_o_1 = 0; _gv_o_1 < 2; _gv_o_1 = _gv_o_1 + 1) begin : GEN_DELAY
 			localparam o = _gv_o_1;
 			assign h0_w[o] = pack(h_re[0][o], h_im[0][o]);
+			assign h1_w[o] = pack(h_re[1][o], h_im[1][o]);
 			if ((BRAM_DELAYS != 0) || (HALF > 52)) begin : GEN_BRAM
 				delay_bram #(
 					.BITWIDTH(W),
@@ -4663,7 +4665,7 @@ module bi_real_unscr_4x (
 		end
 	endgenerate
 	assign ms_sync = (AS != 0 ? sync_dl & den : sync_dl);
-	assign ch_w = {dly_w[0], dly_w[1], pack(h_re[1][0], h_im[1][0]), pack(h_re[1][1], h_im[1][1])};
+	assign ch_w = {dly_w[0], dly_w[1], h1_w[0], h1_w[1]};
 	wire [(4 * W) - 1:0] reo_out;
 	wire [W - 1:0] reo_out_d [0:3];
 	wire val_out;
