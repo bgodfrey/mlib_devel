@@ -34,6 +34,8 @@ if __name__ == '__main__':
                     default=False, help="Run software compilation")
     parser.add_argument("--vitis", dest="vitis", action='store_true',
                     default=False, help="[EXPERIMENTAL] Run xsct (Vitis) to generate dtbo")
+    parser.add_argument("--quartus", dest="quartus", action='store_true',
+                    default=False, help="[EXPERIMENTAL] quartus to generate rbf file")
     parser.add_argument("--xsa", dest="xsa", type=str, default='',
                     help="location of xsa file, uses backend generated if ran with backend option")
     parser.add_argument("--be", dest="be", type=str, default='vivado',
@@ -191,7 +193,8 @@ if __name__ == '__main__':
     if opts.sysgen != '':
         os.environ['SYSGEN_SCRIPT'] = opts.sysgen
 
-    if not os.path.isfile(os.environ['SYSGEN_SCRIPT']):
+    # the sysgen startup script is only needed by the Xilinx backends
+    if opts.be in ['vivado', 'ise'] and not os.path.isfile(os.environ.get('SYSGEN_SCRIPT', '')):
         raise RuntimeError('Could not find sysgen startup script: '
                         '%s' % os.environ['SYSGEN_SCRIPT'])
 
@@ -250,6 +253,13 @@ if __name__ == '__main__':
             backend.initialize()
             # launch ISE via the generated .tcl file
             backend.compile()
+        # if Quartus (Intel) is selected to compile
+        elif opts.be == 'quartus':
+            platform.backend_target = 'quartus'
+            backend = toolflow.QuartusBackend(plat=platform, compile_dir=tf.compile_dir, periph_objs=tf.periph_objs)
+            backend.import_from_castro(backend.compile_dir + '/castro.yml')
+            backend.initialize()
+            backend.compile(cores=opts.jobs, plat=platform)
         # Default to vivado for compile
         else:
             platform.backend_target = 'vivado'

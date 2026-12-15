@@ -89,7 +89,7 @@ class AXI4LiteDevice(object):
     def __init__(self, regname, nbytes, mode,
                 hdl_suffix='', hdl_candr_suffix='',
                 memory_map=[], typecode=0xff,
-                data_width=32, axi4lite_mode=''):
+                data_width=32, axi4lite_mode='', platform=None):
         """
         Class constructor.
 
@@ -127,6 +127,8 @@ class AXI4LiteDevice(object):
         self.hdl_candr_suffix = hdl_candr_suffix
         self.memory_map = memory_map
         self.axi4lite_mode = axi4lite_mode
+        self.platform = platform
+        self.connected = False
 
 class Port(ImmutableWithComments):
     """
@@ -630,6 +632,8 @@ class VerilogModule(object):
         # Gnerated submodules. A dictionary of module names and the verilog strings
         # which, if written to file, could be used to define them
         self.generated_sub_modules = {}
+        # set once the AXI4-Lite address map has been laid out (Quartus flow)
+        self.configured_axi = False
 
     def set_cur_blk(self, cur_blk):
         """
@@ -780,7 +784,20 @@ class VerilogModule(object):
             self.add_localparam('SLAVE_ADDR', base_addrs)
             self.add_localparam('SLAVE_HIGH', high_addrs)
 
-    def axi4lite_memory_map(self, base_addr=0x10000, alignment=4):
+    def does_signal_exist(self, name: str) -> bool:
+        """
+        True if a signal called `name` has already been added to this module.
+        """
+        if not hasattr(self, "signals"):
+            return False
+
+        for block_signals in self.signals.values():
+            if isinstance(block_signals, dict) and name in block_signals:
+                return True
+
+        return False
+
+    def axi4lite_memory_map(self, base_addr=0x10000, alignment=4, platform=None):
         """
         This function is only to be called by the 'top' verilog module after all other yellow blocks have called 'modify_top', but
         before the axi4lite_interconnect yellow block class has called 'modify_top' as that class requires the memory map this creates.
@@ -812,6 +829,7 @@ class VerilogModule(object):
         # Each Bram gets its own memory_map entry, with a name matching the one provided
         # when the ram was instantiated via YellowBlock.add_axi4lite_interface.
         
+        backend = '' if not platform else platform.backend_target.lower()
         for dev in self.axi4lite_devices:
             # add all software registers to one memory mapped AXI4-Lite interface
             #FIXME Switching on the typecode and then on mode seems odd.
@@ -829,6 +847,11 @@ class VerilogModule(object):
                     # ?????
                     dev.memory_map = []
                     interface['axi4lite_devices'] = [dev]
+                    dev.connected = True
+                elif backend == 'quartus' and dev.connected:
+                    # This map can be built more than once in the Quartus flow;
+                    # a register already added must not be added again.
+                    pass
                 else:
                     # add another sw_reg to this interface dict
                     interface = self.memory_map['sw_reg']
@@ -841,6 +864,7 @@ class VerilogModule(object):
                     # # erase dev.memory_map so that core_info doesn't add sw_regs twice
                     dev.memory_map = []
                     interface['axi4lite_devices'] += [dev]
+                    dev.connected = True
             elif dev.typecode == TYPECODE_BRAM:
                 # tell the axi_ic to generate a bram
                 self.memory_map[dev.regname] = {}
@@ -868,6 +892,10 @@ class VerilogModule(object):
                 interface['size'] = dev.nbytes
                 interface['memory_map'] = dev.memory_map
                 interface['axi4lite_devices'] = [dev]
+
+        if backend == 'quartus' and self.configured_axi:
+            # The interconnect addresses were already assigned by an earlier call
+            return
 
         relative_address = 0
         # Now loop over interfaces in memory_map to determine addresses.
@@ -912,6 +940,7 @@ class VerilogModule(object):
                 val['axi4lite_devices'][0].base_addr = base_addr + relative_address
             # adjust addresses for next loop
             relative_address = relative_address + (alignment*int(ceil(val['size']/float(alignment))))
+            self.configured_axi = True
 
 
 
@@ -1240,6 +1269,9 @@ class VerilogModule(object):
         s = 'module %s (\n'%self.name
         s += self.gen_port_list()
         s += '  );\n'
+        if 'xsg: DE10-Nano' in self.ports:
+            if '[0:0]' in s:
+                s = s.replace('[0:0]', '')
         return s
 
     def gen_params_dec_str(self):
