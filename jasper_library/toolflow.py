@@ -1804,6 +1804,10 @@ class QuartusBackend(ToolflowBackend):
             f'set_global_assignment -name DEVICE {plat.fpga}',
             stage='init'
         )
+        # The DSP blocks initialise RAMs and build tables in constant loops longer than
+        # Quartus's default limit of 5000 iterations (an FFT of 2^13 points or more)
+        self.add_tcl_cmd('set_global_assignment -name VERILOG_CONSTANT_LOOP_LIMIT 1000000',
+                         stage='init')
         self.add_tcl_cmd(
             'set_global_assignment -name TOP_LEVEL_ENTITY top',
             stage='init'

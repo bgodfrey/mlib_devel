@@ -354,6 +354,8 @@ class QuartusDSPBackend(QuartusBackend):
 
         # Set device and family
         self.add_tcl_cmd(f'set_global_assignment -name FAMILY "{plat.family}"', stage='init')
+        # constant loops in the DSP blocks can exceed Quartus's default limit of 5000
+        self.add_tcl_cmd('set_global_assignment -name VERILOG_CONSTANT_LOOP_LIMIT 1000000', stage='init')
         self.add_tcl_cmd(f'set_global_assignment -name DEVICE {plat.fpga}', stage='init')
 
         # Set top-level design unit (important!)
