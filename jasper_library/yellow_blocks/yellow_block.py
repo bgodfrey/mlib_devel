@@ -86,6 +86,8 @@ class YellowBlock(object):
         self.logger = logging.getLogger('jasper.yellowblock') #: The `jasper.yellowblock` logger
 
         # Get the hdl_root path from env variable if possible
+        # Scilab-flow HDL (used by the Intel blocks); empty when not set
+        self.hdl_root_scilab = (os.getenv('HDL_ROOT_SCILAB') or '').rstrip('/')
         if hdl_root is None:
             self.hdl_root = os.getenv('HDL_ROOT').rstrip('/') #: The base directory from which source file's locations are specified
         else:

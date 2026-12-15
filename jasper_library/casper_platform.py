@@ -47,6 +47,8 @@ class Platform(object):
         #: FPGA model. Should be the full version ready to pass to the
         #: vendor tools. Eg., xc7k325tffg900-2
         self.fpga = self.conf['fpga']
+        #: FPGA family (the Quartus backend needs it, e.g. "Cyclone V")
+        self.family = self.conf.get('family')
         #: FPGA board (needed along with FPGA model for accelerator cards)
         #: eg. xilinx.com:au50:part0:1.2 for Alveo U50
         if 'board' in self.conf:
@@ -106,6 +108,12 @@ class Platform(object):
             self.mmbus_xil_base_address = self.conf['mmbus_xil_base_address']
         except KeyError:
             self.mmbus_xil_base_address = []
+        # Board-specific paths for Intel/Quartus backends.
+        # These are relative to MLIB_DEVEL_PATH/jasper_library/ and resolved
+        # at use time by QuartusBackend.initialize().
+        self.reference_qsf = self.conf.get('reference_qsf', None)
+        self.soc_qip = self.conf.get('soc_qip', None)
+        self.ddr_hdl_path = self.conf.get('ddr_hdl_path', None)
 
     def add_pins(self, name, iostd, loc, drive_strength=None, diff_term=None):
         """

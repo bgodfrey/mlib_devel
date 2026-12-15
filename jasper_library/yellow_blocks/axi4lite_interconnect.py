@@ -1,4 +1,5 @@
 import math
+import os
 from .yellow_block import YellowBlock
 from .yellow_block_typecodes import *
 
@@ -15,11 +16,15 @@ class axi4lite_interconnect(YellowBlock):
     """
     def initialize(self):
         self.platform_support = 'all'
+        # Quartus projects reference these files in place
+        self.axi4lite_hdl_root = os.path.join(
+            os.environ['MLIB_DEVEL_PATH'], 'jasper_library', 'hdl_sources', 'axi4_lite')
         self.add_source('axi4_lite/*.vhd')
+        self.connected = False
 
     def modify_top(self,top):
         # Make a memory map for all axi4lite interfaces/slaves
-        top.axi4lite_memory_map(self.platform.mmbus_base_address, self.platform.mmbus_address_alignment)
+        top.axi4lite_memory_map(self.platform.mmbus_base_address, self.platform.mmbus_address_alignment, self.platform)
         self.memory_map = top.memory_map
 
         inst = top.get_instance(name=self.name, entity='axi4lite_ic_wrapper')
@@ -98,8 +103,13 @@ class axi4lite_interconnect(YellowBlock):
         print('=====================')
         tcl_cmds = {}
         tcl_cmds['pre_synth'] = []
-        tcl_cmds['pre_synth'] += ['import_files {%s/axi4_lite/axi4lite_slave_logic.vhd %s/axi4_lite/axi4lite_pkg.vhd}' %(self.hdl_root, self.hdl_root)]
-        tcl_cmds['pre_synth'] += ['update_compile_order -fileset sources_1']
+        if self.platform.backend_target == 'vivado':
+            tcl_cmds['pre_synth'] += ['import_files {%s/axi4_lite/axi4lite_slave_logic.vhd %s/axi4_lite/axi4lite_pkg.vhd}' %(self.hdl_root, self.hdl_root)]
+            tcl_cmds['pre_synth'] += ['update_compile_order -fileset sources_1']
+        else:
+            for filename in ['axi4lite_slave_logic.vhd', 'axi4lite_pkg.vhd']:
+                full_path = os.path.join(self.axi4lite_hdl_root, filename)
+                tcl_cmds['pre_synth'].append(f'set_global_assignment -name VHDL_FILE "{full_path}"')
         return tcl_cmds
 
     def add_build_dir_source(self):
