@@ -12,5 +12,5 @@ function [target] = run_mask(obj)
     python = getenv('PYTHON_GUI', 'python');
     cmd = sprintf("%s %s --template %s --target %s --log %s", python, mask, template, target, tmpdir);
     debug_info('cmd: ' + cmd);
-    unix_w(cmd);
+    casper_run(cmd);
 endfunction

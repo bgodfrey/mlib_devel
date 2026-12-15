@@ -18,7 +18,7 @@ function [] = jasper_simulation(fn, gui, use_vivado)
     disp('Starting simulation for model: '+ name);
     cmd = run_simulation(fn, gui, use_vivado);
     debug_info('Simulation command: ' + cmd);
-    unix_w(cmd);
+    casper_run(cmd);
     disp('Simulation finished for model: '+ name);
     /* let the users know where to find the simulation data */
     if gui == 'raw'then

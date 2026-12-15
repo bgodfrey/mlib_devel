@@ -21,6 +21,6 @@ function [] = jasper_scope(fn)
     // run it in the background, so Scilab stays usable while the GUI is open
     cmd = python + ' ""' + script + '"" -f ""' + datafn + '"" &';
     debug_info('Scope command: ' + cmd);
-    unix_s(cmd);
+    casper_run(cmd);
     disp('Opening the simulation data of ' + name + ' in the scope GUI: ' + datafn);
 endfunction
