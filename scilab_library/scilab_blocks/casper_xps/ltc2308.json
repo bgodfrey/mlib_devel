@@ -1,0 +1,22 @@
+{
+    "parameters": {
+        "keys": [
+            "name",
+            "fullpath",
+            "tag",
+            "sample_rate",
+            "channel",
+            "fft_length",
+            "out_width"
+        ],
+        "values": [
+            "ltc2308",
+            "",
+            "xps:ltc2308",
+            500000,
+            0,
+            1024,
+            16
+        ]
+    }
+}
