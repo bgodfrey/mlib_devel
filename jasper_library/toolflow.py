@@ -7,6 +7,8 @@ A work in progress.
 """
 import logging
 import os
+import shutil
+import subprocess
 import casper_platform as platform
 import yellow_blocks.yellow_block as yellow_block
 import blockdesign
@@ -80,8 +82,7 @@ class Toolflow(object):
         self.periph_file = self.compile_dir + '/jasper.per'
         self.git_info_file = self.compile_dir + '/git_info.tab'
         self.frontend_target = frontend_target
-        # self.modelname = frontend_target.split('/')[-1][:-4]  # strip off extension
-        self.modelname = frontend_target.split('/')[-1].split('.')[0]  # strip off extension
+        self.modelname = frontend_target.split('/')[-1][:-4]  # strip off extension
         self.frontend_target_base = os.path.basename(frontend_target)
 
         self.cores = None
@@ -235,6 +236,7 @@ class Toolflow(object):
         """
         self.logger.info('Generating yellow block custom hdl files')
         for obj in self.periph_objs:
+            print('PERIPHERAL OBJECT: ' + str(obj))
             c = obj.gen_custom_hdl()
             for key, val in c.items():
                 # create file and write the source string to it
@@ -318,12 +320,16 @@ class Toolflow(object):
             for req_list in [obj.requires, obj.exc_requires]:
                 for req in req_list:
                     self.logger.debug('%s requires %s' % (obj.name, req))
+                    # Skip known Vivado-only phase clocks when using Quartus
+                    if req in ['fpga_clk1_5090', 'fpga_clk1_50180', 'fpga_clk1_50270'] and self.plat.backend_target == 'quartus':
+                        self.logger.warning(f"Skipping DRC check for {req} on Quartus backend")
+                        continue
                     if req not in provisions:
                         self.logger.error('NOT SATISFIED: %s requires %s' % (
                             obj.name, req))
-                        raise Exception('DRC FAIL! %s (required by %s) not '
+                        raise Exception('DRC FAIL! %s (required by %s) in %s not '
                                         'provided by platform or any '
-                                        'peripheral' % (req, obj.name))
+                                        'peripheral' % (req, obj.name, str(req_list)))
         # check for overallocation of resources
         used = []
         for obj in self.periph_objs:
@@ -349,6 +355,7 @@ class Toolflow(object):
         return provisions
 
     def build_top(self):
+        print('BUILDING TOP IN TOOLFLOW')
         """
         Copies the base top-level verilog file (which is platform
         dependent) to the compile directory.
@@ -455,6 +462,7 @@ class Toolflow(object):
         """
         self.logger.info('top: %s' % self.topfile)
         for obj in self.periph_objs:
+            print('modifying top for obj %s' % obj.name)
             self.logger.debug('modifying top for obj %s' % obj.name)
             # self.top.set_cur_blk(obj.fullname)
             if '/' in obj.fullpath:
@@ -463,8 +471,11 @@ class Toolflow(object):
             obj.modify_top(self.top)
             self.sources += obj.sources
             self.ips += obj.ips
+        print('ARCHITECTURE IS: ' + str(self.plat.mmbus_architecture))
+        print('PLATFORM IS: ' + str(self.plat))
         # add AXI4-Lite architecture specfic stuff, which must be called after all yellow blocks have modified top.
         if 'AXI4-Lite' in self.plat.mmbus_architecture:
+            print('\n\nAXI4-Lite FOUND IN ARCHITECTURE\n\n')
             # Make an AXI4-Lite interconnect yellow block and let it modify top
             axi4lite_interconnect = yellow_block.YellowBlock.make_block(
                 {'tag': 'xps:axi4lite_interconnect', 'name': 'axi4lite_interconnect', 
@@ -472,11 +483,18 @@ class Toolflow(object):
             axi4lite_interconnect.modify_top(self.top)
             self.sources += axi4lite_interconnect.sources
             self.ips += axi4lite_interconnect.ips
+            print('AXI IPs: ' + str(self.sources))
             # Generate xml2vhdl
             self.xml2vhdl()
             # add the AXI4lite yellowblock to the peripherals manually
             self.periph_objs.append(axi4lite_interconnect)
-
+            print('BASE ADDRESS IS: ' + str(axi4lite_interconnect.platform.mmbus_base_address))
+        
+        print('Checking something: ' + str(type((self.top.axi4lite_devices)[0])))
+        for dev in self.top.axi4lite_devices:
+            print('Set platform for... ' + str(dev))
+            dev.platform = self.plat
+    
     def _finalize_top(self):
         """
         Call every Yellow Block's `finalize_top` method, in case
@@ -492,6 +510,7 @@ class Toolflow(object):
         VerilogModule instance.
         """
         for name, usermodule in list(self.user_modules.items()):
+            print('INSTANTIATING USER IP ' + str(name))
             inst = self.top.get_instance(entity=name, name='%s_inst' % name)
             self.top.set_cur_blk('usermodule: %s'%name)
             # internal = False --> we assume that other yellow
@@ -540,11 +559,16 @@ class Toolflow(object):
         if len(self.cores) != 0:
             longest_name = max([len(core.regname) for core in self.cores])
             format_str = '{0:%d} {1:1} {2:<16x} {3:<16x}\n' % longest_name
-        for core in self.cores:
+        for core in (self.cores)[::-1]:
+            print('CORE NAME IS: ' + str(core.regname))
+            print('CORE MODE IS: ' + str(core.mode))
+            print('CORE BASE ADDRESS IS: ' + str(core.base_addr))
+            print('CORE BYTES IS: ' + str(core.nbytes))
             self.logger.debug('Adding core_info.tab entry for '
                               '%s' % core.regname)
             s += format_str.format(core.regname, modemap[core.mode],
                                    core.base_addr, core.nbytes)
+
             # add aliases if the WB Devices have them
             # Add the core's register name as a prefix, because memory map
             # names need not be unique!
@@ -589,12 +613,12 @@ class Toolflow(object):
             fh.write(s)
         # generate the binary and xilinx-style .mem versions of this table,
         # using Python script [TODO convert to a callable function?].
-        ret = os.system('python %s/jasper_library/cit2csl.py -b %s > %s.bin' % (os.getenv('MLIB_DEVEL_PATH'), newfile, newfile))
+        ret = os.system('python -E %s/jasper_library/cit2csl.py -b %s > %s.bin' % (os.getenv('MLIB_DEVEL_PATH'), newfile, newfile))
         if ret != 0:
             errmsg = 'Failed to generate binary file {}.bin, error code {}.'.format(newfile,ret)
             self.logger.error(errmsg)
             raise Exception(errmsg)
-        ret = os.system('python %s/jasper_library/cit2csl.py %s > %s.mem' % (os.getenv('MLIB_DEVEL_PATH'), newfile, newfile))
+        ret = os.system('python -E %s/jasper_library/cit2csl.py %s > %s.mem' % (os.getenv('MLIB_DEVEL_PATH'), newfile, newfile))
         if ret != 0:
             errmsg = 'Failed to generate xilinx-style file {}.mem, error code {}.'.format(newfile,ret)
             self.logger.error(errmsg)
@@ -609,19 +633,25 @@ class Toolflow(object):
         """
         # Decide if we're going to use a hierarchical arbiter.
         self.logger.debug("Looking for a max_devices_per_arbiter spec")
+        print("Looking for a max_devices_per_arbiter spec")
         if 'max_devices_per_arbiter' in self.plat.conf:
             self.top.max_devices_per_arb = self.plat.conf['max_devices_per_arbiter']
             self.logger.debug("Found max_devices_per_arbiter: %s" % self.top.max_devices_per_arb)
+            print("Found max_devices_per_arbiter: %s" % self.top.max_devices_per_arb)
         # Check for memory map bus architecture, added to support AXI4-Lite
         if 'AXI4-Lite' in self.plat.mmbus_architecture:
+            print('AXI4-Lite found in mmbus architecture')
             pass
         if 'wishbone' in self.plat.mmbus_architecture:
+            print('Wishbone found in mmbus architecture')
             self.top.wb_compute(self.plat.dsp_wb_base_address,
-                            self.plat.dsp_wb_base_address_alignment)
+                              self.plat.dsp_wb_base_address_alignment)
+        
         # Write top module file
         self.top.gen_module_file(filename=self.compile_dir+'/top.v')
         # Write any submodule files required for the compile. This is probably
         # only the hierarchical WB arbiter, or nothing at all
+        print('WRITING TOP!!!!')
         for key, val in self.top.generated_sub_modules.items():
             self.logger.info("Writing sub module file %s.v" % key)
             with open(self.compile_dir+'/%s.v'%key, 'w') as fh:
@@ -795,18 +825,47 @@ class Toolflow(object):
         c.synthesis.pin_map = self.plat._pins
 
         mm_slaves = []
+        backend = self.plat.backend_target.lower()
         if 'AXI4-Lite' in self.plat.mmbus_architecture:
+            seen_regs = set()
             for dev in self.top.axi4lite_devices:
-                if dev.mode == 'rw':
-                    mode = 3
-                elif dev.mode == 'r':
-                    mode = 1
-                elif dev.mode == 'w':
-                    mode = 2
-                else:
-                    mode = 1
-                mm_slaves += [castro.mm_slave(dev.regname, mode, dev.base_addr,
-                                            dev.nbytes)]
+                print('ON DEVICE: ' + str(dev.regname))    
+                for reg in dev.memory_map:
+                    print('ON REGISTER: ' + str(reg.name))
+                    # Deduplicate by register name and offset (conservative)
+                    key = (reg.name, getattr(reg, 'offset', None))
+                    if key in seen_regs:
+                        continue
+                    seen_regs.add(key)
+
+                    if reg.mode == 'rw':
+                        mode = 3
+                    elif reg.mode == 'r':
+                        mode = 1
+                    elif reg.mode == 'w':
+                        mode = 2
+                    else:
+                        mode = 1
+
+                    if backend == 'quartus': 
+                        mode = reg.mode if hasattr(reg, 'mode') else 'rw'
+                        if dev.base_addr is None:
+                            # Compute base_addr from platform base + offset
+                            if hasattr(dev, 'platform') and hasattr(reg, 'offset'):
+                                #print(vars((dev.memory_map)[0]))
+                                #offset = (dev.memory_map[0]).offset
+                                #nbytes = (dev.memory_map[0]).nbytes
+                                #base = dev.platform.mmbus_base_address + offset
+                                base = dev.platform.mmbus_base_address + reg.offset
+                            else:
+                                raise RuntimeError(f"Cannot determine base address for device {reg.name}")
+                        else:
+                            base = dev.base_addr + reg.offset
+                            #nbytes = dev.nbytes
+                    else:
+                         base = dev.base_addr + reg.offset
+                    mm_slaves += [castro.mm_slave(reg.name, mode, base,
+                                                reg.nbytes)]
         if 'wishbone' in self.plat.mmbus_architecture:
             for dev in self.top.wb_devices:
                 if dev.mode == 'rw':
@@ -871,6 +930,7 @@ class Toolflow(object):
         """
         # Generate memory map xml file for each interface in memory_map
 
+        print('MEMORY MAP FILE: ' + str(memory_map))
         for interface in list(sorted(memory_map.keys())):
             xml_root = ET.Element('node')
             xml_root.set('id', interface)
@@ -945,10 +1005,12 @@ class Toolflow(object):
         myxml = xml.dom.minidom.parseString(ET.tostring(xml_root))
         xml_base_name = "axi4lite_top_ic_memory_map.xml"
         xml_file_name = os.path.join(self.xml_source_dir, xml_base_name)
+        print('THE FILE NAME IS: ' + str(xml_file_name))
         xml_file = open(xml_file_name, "w")
         xml_text = myxml.toprettyxml()
         xml_text += "<!-- This file has been automatically generated by generate_xml_memory_map function." + " /!-->\n"
         xml_file.write(xml_text)
+        print(xml_text)
         xml_file.close()
 
     def xml2vhdl(self):
@@ -967,6 +1029,12 @@ class Toolflow(object):
         if not os.path.exists(self.hdl_output_dir):
             os.makedirs(self.hdl_output_dir)
         # generate xml memory maps for input
+        print('TOP MEMORY MAP: ' + str(self.top.memory_map))
+        print('\tAXI MEMORY MAP: ') 
+        #print('\t\tSYS: ' + str(vars((self.top.memory_map)['sys']['axi4lite_devices'][0])))
+        for counter, dev in enumerate((self.top.memory_map)['sw_reg']['axi4lite_devices']):
+            print('\t\tSW_REG ' + str(counter) + ': ' + str(vars(dev)))
+
         self.generate_xml_memory_map(self.top.memory_map)
         # generate xml interconnect for input
         self.generate_xml_ic(self.top.memory_map)
@@ -975,6 +1043,7 @@ class Toolflow(object):
         try:
             # Xml2VhdlGenerate takes arguments as attributes of an args class
             args = helper.arguments.Arguments()
+            args.backend = 'quartus' if self.plat.manufacturer.lower() == 'intel' else 'vivado'
             # see the help of the xml2vhdl.py script
             args.input_folder  = [self.xml_source_dir] # Needs to be a list (can be multiple directories)
             args.vhdl_output   = self.hdl_output_dir
@@ -1263,6 +1332,19 @@ class ToolflowBackend(object):
             with open(basefile_core, 'r') as fh1:
                 for row in fh1:
                     col1, col2, col3, col4 = row.split()
+                    fh4.write('?register\t' + col1 + '\t0x' + col3 + '\t0x' + col4 + '\n')
+
+            with open(basefile_design, 'r') as fh2:
+                for line in fh2:
+                    fh4.write('?meta\t' + line.rstrip('\n') + '\n')
+
+            with open(basefile_git, 'r') as fh3:
+                for line in fh3:
+                    fh4.write(line.rstrip('\n') + '\n')
+            '''
+            with open(basefile_core, 'r') as fh1:
+                for row in fh1:
+                    col1, col2, col3, col4 = row.split()
                     fh4.write('?register\t'+col1+'\t0x'+col3+'\t0x'+col4+'\n')
             with open(basefile_design, 'r') as fh2:
                 line = fh2.readline()
@@ -1274,6 +1356,7 @@ class ToolflowBackend(object):
                 while line:
                     fh4.write(line)
                     line = fh3.readline()
+            '''
         # add the MD5 Checksums here
         with open(extended_info, 'rb') as fh:
             md5_header = hashlib.md5(fh.read()).hexdigest()
@@ -1305,21 +1388,41 @@ class ToolflowBackend(object):
             fh.write("?meta\t" + line)
             fh.write('?quit\n')
 
-        # copy binary file from binary file location and rename to system.bin
-        mkfpg_cmd1 = 'cp %s %s/system.bin' % (filename_bin, self.compile_dir)
+        
+        if self.name == 'quartus':
+            print('Making .rbf file')
+            mkfpg_cmd1 = 'cp %s %s/system.rbf' % (filename_bin, self.compile_dir)
+        else:
+            # copy binary file from binary file location and rename to system.bin
+            mkfpg_cmd1 = 'cp %s %s/system.bin' % (filename_bin, self.compile_dir)
+        
         os.system(mkfpg_cmd1)
-        # compress binary file in new location
-        mkfpg_cmd2 = 'gzip -c %s/system.bin > %s/system.bin.gz' % (
-            self.compile_dir, self.compile_dir)
+        if self.name == 'quartus':
+            #mkfpg_cmd2 = 'gzip -c %s/system.rbf > %s/system.rbf.gz' % (self.compile_dir, self.compile_dir)
+            mkfpg_cmd2 = 'gzip -c %s/system.rbf >> %s/extended_info.kcpfpg' % (self.compile_dir, self.compile_dir)
+        else:
+            mkfpg_cmd2 = 'gzip -c %s/system.bin > %s/system.bin.gz' % (self.compile_dir, self.compile_dir)
+        
+
+        #mkfpg_cmd1 = 'cp %s %s/system.bin' % (filename_bin, self.compile_dir)
+        #os.system(mkfpg_cmd1)
+        #mkfpg_cmd2 = 'gzip -c %s/system.bin > %s/system.bin.gz' % (self.compile_dir, self.compile_dir)
         os.system(mkfpg_cmd2)
         # append the compressed binary file to the extended_info.kcpfpg file
-        mkfpg_cmd3 = 'cat %s/system.bin.gz >> %s/extended_info.kcpfpg' % (
-            self.compile_dir, self.compile_dir)
-        os.system(mkfpg_cmd3)
+        if self.name == 'quartus':
+            pass
+            #mkfpg_cmd3 = 'cat %s/system.rbf.gz >> %s/extended_info.kcpfpg' % (self.compile_dir, self.compile_dir)
+        else:            
+            mkfpg_cmd3 = 'cat %s/system.bin.gz >> %s/extended_info.kcpfpg' % (self.compile_dir, self.compile_dir)
+            os.system(mkfpg_cmd3)
         # copy extended_info.kcpfpg and rename to time stamped file and
         # place in output directory with the bof file
-        mkfpg_cmd4 = 'cp %s/extended_info.kcpfpg %s/%s' % (
-            self.compile_dir, self.output_dir, filename_fpg)
+        if self.name == 'quartus':
+            dst_name = os.path.basename(filename_fpg) 
+            #mkfpg_cmd4 = 'cp %s/extended_info.kcpfpg %s/%s' % (self.compile_dir, self.output_dir, filename_fpg)
+            mkfpg_cmd4 = f'cp "{self.compile_dir}/extended_info.kcpfpg" "{self.output_dir}/{dst_name}"'
+        else:
+            mkfpg_cmd4 = 'cp %s/extended_info.kcpfpg %s/%s' % (self.compile_dir, self.output_dir, filename_fpg)
         os.system(mkfpg_cmd4)
 
     @staticmethod
@@ -1452,6 +1555,948 @@ class SimulinkFrontend(ToolflowFrontend):
         self.logger.info('Running terminal command: %s' % term_cmd)
         os.system(term_cmd)
 
+
+class QuartusBackend(ToolflowBackend):
+    """
+    Quartus backend for the CASPER jasper toolflow (Intel/Altera flow).
+
+    Directory structure:
+
+        <compile_dir>/                 # CASPER design directory
+        ├── top.v                     # top-level HDL
+        ├── <design_name>_ip.v        # CASPER-generated core
+        ├── gogogo.tcl                # generated Quartus TCL script
+        ├── top.sof                   # copied from Quartus output
+        ├── top.rbf                   # generated from top.sof
+        ├── myproj/                   # Quartus project directory
+        │   ├── myproj.qpf
+        │   ├── myproj.qsf
+        │   ├── user_const.qsf
+        │   ├── user_const.sdc
+        │   └── output_files/
+        │       └── myproj.sof
+        └── outputs/
+            └── <design_name>.fpg     # final CASPER artifact
+
+    Flow:
+
+        1. initialize():
+            - Creates Quartus project in <compile_dir>/myproj
+            - Registers HDL sources and constraints
+
+        2. compile():
+            - Runs Quartus (quartus_sh)
+            - Copies myproj/output_files/myproj.sof → top.sof
+            - Converts top.sof → top.rbf (quartus_cpf)
+            - Wraps top.rbf → outputs/<design>.fpg (mkfpg)
+
+    Assumptions:
+
+        - MLIB_DEVEL_PATH is set
+        - Platform Designer system (soc_system.qip) is used
+        - CASPER generates <design_name>_ip.v
+    """
+
+    def __init__(self, plat=None, compile_dir='/tmp', periph_objs=None):
+        """
+        Initialize the Quartus backend.
+
+        Parameters:
+            plat         : CASPER platform object (e.g., DE10-Nano)
+            compile_dir  : Design build directory (treated as design root)
+            periph_objs  : List of yellow-block peripheral objects
+
+        This method defines the directory layout and canonical file paths used
+        throughout the backend. No Quartus operations are performed here.
+        """
+        self.logger = logging.getLogger('jasper.toolflow.backend')
+
+        # Treat compile_dir as the CASPER design directory
+        self.compile_dir = os.path.abspath(compile_dir)
+        os.makedirs(self.compile_dir, exist_ok=True)
+
+        # Design name = build directory name (e.g. test_summer5)
+        self.design_name = os.path.basename(self.compile_dir)
+
+        # Quartus project lives inside compile_dir/myproj
+        self.project_name = 'myproj'
+        self.project_dir = os.path.join(self.compile_dir, self.project_name)
+        os.makedirs(self.project_dir, exist_ok=True)
+
+        # Final exported artifacts live in compile_dir/outputs
+        self.output_dir = os.path.join(self.compile_dir, 'outputs')
+        os.makedirs(self.output_dir, exist_ok=True)
+
+        self.periph_objs = periph_objs if periph_objs is not None else []
+
+        # These extensions are used by the generic toolflow infrastructure
+        self.const_file_ext = 'qsf'
+        self.timing_file_ext = 'sdc'
+
+        # Source file extensions
+        self.src_file_vhdl_ext = 'vhd'
+        self.src_file_verilog_ext = 'v'
+        self.src_file_sys_verilog_ext = 'sv'
+        self.src_file_elf_ext = 'elf'
+
+        self.manufacturer = 'intel'
+        self.name = 'quartus'
+        self.bd = None
+        self.first_clock = True
+        self.npm_sources = []
+
+        # Canonical top-level files in the design directory
+        self.top_v = os.path.join(self.compile_dir, 'top.v')
+        self.tcl_file = os.path.join(self.compile_dir, 'gogogo.tcl')
+        self.core_v = os.path.join(self.compile_dir, f'{self.design_name}_ip.v')
+        self.core_info_tab = os.path.join(self.compile_dir, 'core_info.tab')
+
+        # Quartus-generated files inside myproj/
+        self.quartus_qpf = os.path.join(self.project_dir, f'{self.project_name}.qpf')
+        self.quartus_qsf = os.path.join(self.project_dir, f'{self.project_name}.qsf')
+        self.user_qsf = os.path.join(self.project_dir, 'user_const.qsf')
+        self.user_sdc = os.path.join(self.project_dir, 'user_const.sdc')
+        self.quartus_sof = os.path.join(
+            self.project_dir, 'output_files', f'{self.project_name}.sof'
+        )
+
+        # CASPER-visible artifacts at the design root
+        self.bitstream_loc = os.path.join(self.compile_dir, 'top.sof')
+        self.bin_loc = os.path.join(self.compile_dir, 'top.rbf')
+        self.bit_loc = os.path.join(self.compile_dir, 'top.bit')  # compatibility only
+        self.hex_loc = os.path.join(self.compile_dir, 'top.hex')
+        self.mcs_loc = os.path.join(self.compile_dir, 'top.mcs')
+        self.prm_loc = os.path.join(self.compile_dir, 'top.prm')
+
+        # Final deliverable only
+        self.fpg_loc = os.path.join(self.output_dir, f'{self.design_name}.fpg')
+
+        # Stage-wise Tcl buffers
+        self.tcl_cmds = {
+            'init'        : '',
+            'create_bd'   : '',
+            'pre_synth'   : '',
+            'synth'       : '',
+            'post_synth'  : '',
+            'pre_impl'    : '',
+            'impl'        : '',
+            'post_impl'   : '',
+            'pre_bitgen'  : '',
+            'bitgen'      : '',
+            'post_bitgen' : '',
+            'promgen'     : '',
+        }
+
+        # Call base class constructor
+        ToolflowBackend.__init__(self, plat=plat, compile_dir=self.compile_dir)
+
+    def initialize(self):
+        """
+        Create and configure a Quartus project.
+
+        This method:
+            - Creates the Quartus project in <compile_dir>/myproj
+            - Sets FPGA family/device and top-level entity
+            - Registers HDL sources:
+                * top.v
+                * <design_name>_ip.v
+            - Adds board support files (QSF, QIP)
+            - Registers the user constraint file (user_const.sdc)
+
+        Notes:
+            - Quartus is executed from the project directory (myproj/)
+            - All source files live in the design root (compile_dir/)
+            - No compilation is performed here
+        """
+        plat = self.plat
+
+        if plat.manufacturer.lower() != self.manufacturer.lower():
+            self.logger.error(
+                'Trying to compile a %s FPGA using %s %s' %
+                (plat.manufacturer, self.manufacturer, self.name)
+            )
+
+        self.logger.debug(f'Initializing Quartus project: {self.project_name}')
+
+        # Ensure required directories exist
+        os.makedirs(self.compile_dir, exist_ok=True)
+        os.makedirs(self.project_dir, exist_ok=True)
+        os.makedirs(self.output_dir, exist_ok=True)
+
+        # Quartus TCL relies on the "flow" package
+        self.add_tcl_cmd('load_package flow', stage='init')
+
+        # Run Quartus from the project directory, not the design root
+        self.add_tcl_cmd(f'cd "{self.project_dir}"', stage='init')
+
+        # Useful Tcl variables
+        self.add_tcl_cmd(f'set root "{self.compile_dir}"', stage='init')
+        self.add_tcl_cmd(f'set proj "{self.project_dir}"', stage='init')
+        self.add_tcl_cmd(f'set out "{self.output_dir}"', stage='init')
+        self.add_tcl_cmd('file mkdir $proj', stage='init')
+        self.add_tcl_cmd('file mkdir $out', stage='init')
+
+        # Board support path
+        mlib_devel = os.getenv('MLIB_DEVEL_PATH')
+        if not mlib_devel:
+            raise RuntimeError("MLIB_DEVEL_PATH is not set")
+
+        if not os.path.isfile(self.top_v):
+            raise RuntimeError(f"Required top-level HDL file not found: {self.top_v}")
+
+        if not os.path.isfile(self.core_v):
+            raise RuntimeError(f"Required CASPER core HDL file not found: {self.core_v}")
+        
+        ddr_path = os.path.join(
+            mlib_devel,
+            'jasper_library/hdl_sources/de10nano/DDR'
+        )
+        self.add_tcl_cmd(f'set HPS_DDR_TCL_DIR "{ddr_path}"', stage='init')
+
+        # Start a fresh Quartus project in compile_dir/myproj
+        self.add_tcl_cmd(f'project_new {self.project_name} -overwrite', stage='init')
+
+        # Family / device from platform
+        self.add_tcl_cmd(
+            f'set_global_assignment -name FAMILY "{plat.family}"',
+            stage='init'
+        )
+        self.logger.debug(f'Using FPGA: {plat.fpga} in family: {plat.family}')
+        self.add_tcl_cmd(
+            f'set_global_assignment -name DEVICE {plat.fpga}',
+            stage='init'
+        )
+
+        # Top-level entity
+        self.add_tcl_cmd('set_global_assignment -name TOP_LEVEL_ENTITY top', stage='init')
+
+        # Top-level HDL in design root
+        self.add_tcl_cmd(
+            f'set_global_assignment -name VERILOG_FILE "{self.top_v}"',
+            stage='init'
+        )
+
+        # CASPER-generated core HDL in design root
+        self.add_tcl_cmd(
+            f'set_global_assignment -name VERILOG_FILE "{self.core_v}"',
+            stage='init'
+        )
+
+        # User SDC file lives in myproj/
+        self.add_tcl_cmd(
+            f'set_global_assignment -name SDC_FILE "{self.user_sdc}"',
+            stage='init'
+        )
+
+        # Base DE10-Nano reference QSF
+        hps_qsf = os.path.join(
+            mlib_devel,
+            'jasper_library/hdl_sources/de10nano/DE10_NANO_SoC_GHRD.qsf'
+        )
+        self.add_tcl_cmd(f'source "{hps_qsf}"', stage='init')
+
+        # Reassert settings after sourcing the board QSF
+        self.add_tcl_cmd(
+            f'set_global_assignment -name FAMILY "{plat.family}"',
+            stage='init'
+        )
+        self.add_tcl_cmd(
+            f'set_global_assignment -name DEVICE {plat.fpga}',
+            stage='init'
+        )
+        self.add_tcl_cmd(
+            'set_global_assignment -name TOP_LEVEL_ENTITY top',
+            stage='init'
+        )
+
+        # Platform Designer system
+        soc_qip = os.path.join(
+            mlib_devel,
+            'jasper_library/hdl_sources/de10nano/soc_system/synthesis/soc_system.qip'
+        )
+        self.add_tcl_cmd(
+            f'set_global_assignment -name QIP_FILE "{soc_qip}"',
+            stage='init'
+        )
+
+        # Optional extra HDL generated by yellow blocks
+        glue_dir = os.path.join(self.compile_dir, 'glues')
+        if os.path.isdir(glue_dir):
+            self.add_source(glue_dir, self.plat)
+        else:
+            self.logger.warning(f"No glues dir found at {glue_dir}")
+       
+    def add_library(self, path):
+        """ 
+        Not used for Quartus.
+
+        In the Xilinx flow we would add IP repositories here. For Quartus we
+        currently assume IP is either:
+          * Hand-instantiated in HDL, or
+          * Coming via Platform Designer (QIP/QSYS) that we explicitly reference.
+        """
+        self.logger.debug(f'Ignoring IP repo path {path} in Quartus backend')
+        return
+
+    def add_ip(self, ip):
+        """
+        Quartus-side handling for CASPER/SysGen IP entries.
+
+        We do not have a Vivado-style IP catalog flow here.
+        Instead, use the IP entry as a cue to add generated HDL
+        artifacts that live in the build directory.
+        """
+        self.logger.debug(f'Handling Quartus IP: {ip}')
+
+        ip_lib = ip.get('library', '')
+        ip_path = ip.get('path', '')
+
+        # Keep this conservative: only do the extra handling for SysGen-style IP
+        if ip_lib == 'SysGen':
+            wrapper_dir = os.path.join(self.compile_dir, 'hdl_wrapper')
+            glue_dir = os.path.join(self.compile_dir, 'glues')
+
+            if os.path.isdir(wrapper_dir):
+                self.logger.debug(f'Adding Quartus wrapper sources from {wrapper_dir}')
+                self.add_source(wrapper_dir, self.plat)
+
+            if os.path.isdir(glue_dir):
+                self.logger.debug(f'Adding Quartus glue sources from {glue_dir}')
+                self.add_source(glue_dir, self.plat)
+
+            # Optional: if the IP path actually exists and contains HDL/QIP, add it too
+            if ip_path and os.path.isdir(ip_path):
+                self.logger.debug(f'Adding Quartus IP source tree from {ip_path}')
+                self.add_source(ip_path, self.plat)
+
+        return
+
+        #self.logger.debug(f'Ignoring unsupported Quartus IP entry: {ip}')
+        """
+        Not used for Quartus. For Quartus, IP must be instantiated manually or through Platform Designer.
+        :param ip: Dictionary describing an IP core (ignored).
+        """
+        #self.logger.debug(f'Ignoring IP instantiation of {ip.get("name", "unknown")} in Quartus backend')
+        #return
+
+    def add_source(self, source, plat):
+        """
+        Register HDL source files with the Quartus project.
+
+        Supports:
+            - Single HDL file (.v, .sv, .vhd, .vhdl)
+            - Directory of HDL files (recursively scanned)
+
+        For each supported file, a corresponding
+            set_global_assignment -name <TYPE>_FILE
+        command is added to the Tcl script.
+
+        Non-HDL files are ignored.
+
+        Notes:
+            - Files are not copied; Quartus references them in-place
+            - Platform Designer-generated files are not filtered
+        """
+        self.logger.debug(f'Adding source: {source}')
+
+        if os.path.isdir(source):
+            for root, dirs, files in os.walk(source):
+                for fname in sorted(files):
+                    full_path = os.path.join(root, fname)
+                    ext = os.path.splitext(fname)[-1].lower()
+
+                    if ext in ['.vhd', '.vhdl']:
+                        self.add_tcl_cmd(f'set_global_assignment -name VHDL_FILE "{full_path}"')
+                    elif ext == '.v':
+                        self.add_tcl_cmd(f'set_global_assignment -name VERILOG_FILE "{full_path}"')
+                    elif ext == '.sv':
+                        self.add_tcl_cmd(f'set_global_assignment -name SYSTEMVERILOG_FILE "{full_path}"')
+                    else:
+                        self.logger.debug(f'Skipping non-HDL file: {full_path}')
+
+        elif os.path.isfile(source):
+            ext = os.path.splitext(source)[-1].lower()
+            if ext in ['.vhd', '.vhdl']:
+                self.add_tcl_cmd(f'set_global_assignment -name VHDL_FILE "{source}"')
+            elif ext == '.v':
+                self.add_tcl_cmd(f'set_global_assignment -name VERILOG_FILE "{source}"')
+            elif ext == '.sv':
+                self.add_tcl_cmd(f'set_global_assignment -name SYSTEMVERILOG_FILE "{source}"')
+            else:
+                self.logger.warning(f"Unknown or unsupported source type: {source}")
+        else:
+            self.logger.error(f"add_source called with unknown path: {source}")
+    '''
+        if os.path.isdir(source):
+            # Source is a directory ? add all supported HDL files
+            for fname in sorted(os.listdir(source)):
+                full_path = os.path.join(source, fname)
+                # NOTE: Currently do NOT filter out Platform Designer auto-generated files here
+                if True: #not('soc_system_hps_0.v' in fname.lower() or 'soc_system_hps_0_fpga_interfaces.sv' in fname.lower() or 'soc_system_hps_0_hps_io.v' in fname.lower()):
+                    if fname.lower().endswith('.vhd') or fname.lower().endswith('.vhdl'):
+                        self.add_tcl_cmd(f'set_global_assignment -name VHDL_FILE "{full_path}"')
+                    elif fname.lower().endswith('.v'):
+                        self.add_tcl_cmd(f'set_global_assignment -name VERILOG_FILE "{full_path}"')
+                        print(f'\n\nFULL PATH IS {full_path}\n\n')
+                    elif fname.lower().endswith('.sv'):
+                        self.add_tcl_cmd(f'set_global_assignment -name SYSTEMVERILOG_FILE "{full_path}"')
+                    else:
+                        self.logger.debug(f'Skipping non-HDL file: {fname}')
+
+        elif os.path.isfile(source):
+            # Source is a single file
+            if True: #not('soc_system_hps_0.v' in source.lower() or 'soc_system_hps_0_fpga_interfaces.sv' in source.lower() or 'soc_system_hps_0_hps_io.v' in source.lower()):
+                ext = os.path.splitext(source)[-1].lower()
+                if ext == '.vhd' or ext == '.vhdl':
+                    self.add_tcl_cmd(f'set_global_assignment -name VHDL_FILE "{source}"')
+                elif ext == '.v':
+                    self.add_tcl_cmd(f'set_global_assignment -name VERILOG_FILE "{source}"')
+                    print(f'\n\nSOURCE IS {source}\n\n')
+                elif ext == '.sv':
+                    self.add_tcl_cmd(f'set_global_assignment -name SYSTEMVERILOG_FILE "{source}"')
+                else:
+                    self.logger.warning(f"Unknown or unsupported source type: {source}")
+        else:
+            self.logger.error(f"add_source called with unknown path: {source}")
+    '''
+    def add_const_file(self, constfile):
+        """
+        Register a constraint file with the Quartus project.
+
+        For this backend:
+          * .qsf files are 'sourced' (they can contain Tcl / assignments)
+          * .sdc are assumed to be already referenced from the .qsf
+        """
+        ext = os.path.splitext(constfile)[-1].lower()
+
+        if ext == '.qsf':
+            self.logger.debug(f'Adding QSF constraint file: {constfile}')
+            self.add_tcl_cmd(f'source "{constfile}"', stage='pre_synth')
+
+        elif ext == '.sdc':
+            self.logger.debug(f'Assuming SDC constraint file was already added in qsf file: {constfile}')
+            pass
+            #self.add_tcl_cmd(f'set_global_assignment -name SDC_FILE "{constfile}"', stage='init')
+
+        else:
+            self.logger.warning(f'Ignoring constraint file with unknown extension: {constfile}')
+    def add_tcl_cmd(self, cmd, stage='pre_synth'):
+        """
+        Append a Tcl command (with newline) into the given stage buffer.
+
+        :param cmd:  Tcl command string (without trailing newline)
+        :param stage: One of the keys in self.tcl_cmds
+        """
+        self.logger.debug('Adding tcl command: %s' % cmd)
+        print('Adding tcl command: %s at stage %s' %(cmd, str(stage)))
+        self.tcl_cmds[stage] += cmd
+        self.tcl_cmds[stage] += '\n'
+
+    def eval_tcl(self):
+        """
+        Concatenate all Tcl stage buffers into one script string.
+        This is what gets written to gogogo.tcl and given to quartus_sh.
+        """
+        s = ''
+        s += self.tcl_cmds['init']
+        s += self.tcl_cmds['create_bd']
+        s += self.tcl_cmds['pre_synth']
+        s += self.tcl_cmds['synth']
+        s += self.tcl_cmds['post_synth']
+        s += self.tcl_cmds['pre_impl']
+        s += self.tcl_cmds['impl']
+        s += self.tcl_cmds['post_impl']
+        s += self.tcl_cmds['pre_bitgen']
+        s += self.tcl_cmds['bitgen']
+        s += self.tcl_cmds['post_bitgen']
+        s += self.tcl_cmds['promgen']
+        return s
+    
+    def add_compile_cmds_pr(self, cores=8, plat=None, synth_strat=None, impl_strat=None):
+        """
+        Add Tcl commands for running a full Quartus compile.
+
+        This method appends:
+            execute_flow -compile
+
+        to the Tcl script, which performs:
+            - map
+            - fit
+            - asm
+            - sta
+
+        Notes:
+            - This does NOT run Quartus directly
+            - The actual execution happens in compile()
+            - Output .sof is produced in:
+                  myproj/output_files/myproj.sof
+        """
+
+        tcl = self.add_tcl_cmd  # shorthand
+
+        
+        # Single-line command that runs the full compile flow
+        tcl(f'execute_flow -compile', stage='synth')  # shortcut for map, fit, asm
+        
+
+
+        #sof_orig = os.path.join(self.compile_dir, self.project_name, "outputs", self.project_name + ".sof") 
+        
+        #tcl(f'file copy -force "{sof_orig}" "{sof_loc}"', stage ='synth')
+
+        # Add search paths so Quartus can find Scilab HDL
+        frontend = os.getenv('FRONTEND', '').lower()
+        if frontend and frontend == 'scilab':
+            proj_dir = os.path.join(self.compile_dir, self.project_name)
+
+            search_dir = os.path.join(os.getenv('MLIB_DEVEL_PATH'), 'scilab_library')
+            for root, dirs, files in os.walk(search_dir):
+                dirs[:] = [d for d in dirs if d != "casper_dspdevel"]
+                tcl(f'set_global_assignment -name SEARCH_PATH {root}', stage='init')
+            search_dir = os.path.join(os.getenv('MLIB_DEVEL_PATH'), 'jasper_library')
+            for root, dirs, files in os.walk(search_dir):
+                tcl(f'set_global_assignment -name SEARCH_PATH {root}', stage='init')
+                #self.add_tcl_cmd(f'set_global_assignment -name SEARCH_PATH {search_dir}', stage='init')
+            #search_dir = os.path.join(os.getenv('MLIB_DEVEL_PATH'), 'scilab_library', 'hdl_sources', 'casper_dspdevel')	
+            #for root, dirs, files in os.walk(search_dir):
+            #	tcl(f'set_global_assignment -name SEARCH_PATH {root}', stage='init')
+        # Copy final .sof into the output directory as top.sof
+        #comp_dir = f"{self.output_dir}/'..'/myproj/outputs/"
+        #tcl(f'file copy -force {comp_dir}/myproj.sof {self.output_dir}/top.sof', stage='post_bitgen')
+        #tcl(f'file copy -force [file join $out myproj.sof] [file join $out top.sof]', stage = 'post_bitgen')
+
+         # Final message at the end of the flow
+        tcl('puts "Compilation complete."', stage='promgen')
+
+        # NOTE: .rbf and .fpg generation is handled in `compile()` after the quartus_sh run, using subprocess and `self.mkfpg`.
+
+    def compile(self, cores, plat, synth_strat=None, impl_strat=None, threads='multi'):
+        """
+        Execute the full Quartus build and generate final artifacts.
+
+        Steps:
+            1. Generate full Tcl script (gogogo.tcl)
+            2. Run Quartus:
+                   quartus_sh -t gogogo.tcl
+            3. Verify output:
+                   myproj/output_files/myproj.sof
+            4. Copy:
+                   myproj/output_files/myproj.sof → top.sof
+            5. Convert:
+                   top.sof → top.rbf (quartus_cpf)
+            6. Package:
+                   top.rbf → outputs/<design_name>.fpg (mkfpg)
+
+        Raises:
+            RuntimeError if .sof is not produced
+            Exception if Quartus compilation fails
+
+        Output locations:
+            - top.sof  : <compile_dir>/top.sof
+            - top.rbf  : <compile_dir>/top.rbf
+            - .fpg     : <compile_dir>/outputs/<design_name>.fpg
+        """
+        self.run_quartus(cores, plat)
+
+        quartus_cpf = os.path.join(os.environ.get('QUARTUS_PATH'), 'quartus', 'bin', 'quartus_cpf')
+
+        # Quartus should have produced myproj/output_files/myproj.sof
+        if not os.path.isfile(self.quartus_sof):
+            raise RuntimeError(f'Quartus .sof not found: {self.quartus_sof}')
+
+        # Copy Quartus output to CASPER-visible top.sof in the design root
+        shutil.copyfile(self.quartus_sof, self.bitstream_loc)
+
+        self.logger.info(f'Copied SOF to {self.bitstream_loc}')
+
+        # Convert SOF -> RBF
+        subprocess.run([quartus_cpf, '-c', self.bitstream_loc, self.bin_loc], check=True)
+
+        self.logger.info(f'Generated RBF at {self.bin_loc}')
+
+        # Generate final FPG in compile_dir/outputs/<design>.fpg
+        self.mkfpg(self.bin_loc, self.fpg_loc)
+        self.logger.info(f'Generated FPG at {self.fpg_loc}')
+
+    def run_quartus(self, cores, plat):
+        """
+        Generate gogogo.tcl and run it with quartus_sh.
+
+        Raises:
+            Exception if quartus_sh exits with an error
+        """
+        # Add any peripheral Tcl before generating the script
+        self.gen_yellowblock_tcl_cmds()
+
+        # Add Quartus DSP IP manifests before compile commands are emitted
+        self.add_dsp_ip_manifests()
+
+        # Populate Tcl with compile commands
+        self.add_compile_cmds_pr(cores=cores, plat=plat)
+
+        # Write full Tcl script
+        helpers.write_file(self.tcl_file, self.eval_tcl())
+        self.logger.info(f'Invoking Quartus shell with TCL script: {self.tcl_file}')
+
+        quartus_sh = os.path.join(os.environ.get('QUARTUS_PATH'), 'quartus', 'bin', 'quartus_sh')
+
+        print(self.tcl_file)
+        rv = os.system(f'{quartus_sh} -t "{self.tcl_file}"')
+        if rv:
+            raise Exception('Quartus compilation failed!')
+
+    def get_tcl_const(self, const):
+        """
+        Convert a CASPER constraint object (or castro equivalent) into
+        a Quartus Tcl string for either:
+
+          * Pin/IO constraints     -> QSF lines
+          * Clock constraints      -> SDC lines
+
+        The caller decides whether the resulting text goes into .qsf or .sdc
+        based on the type of constraint.
+
+        :param const: A ClockConstraint, ClockGroupConstraint, PortConstraint, etc.
+        :return: String of one or more Tcl lines (no trailing newline)
+        """
+        user_const = ''
+        self.logger.debug('I DISCOVERED A CONSTRAINT: ' + str(const))
+        
+        # Handle port/pin constraints
+        if isinstance(const, (PortConstraint, castro.PinConstraint)):
+            print(vars(const))
+            portname = getattr(const, 'portname', None)
+            port_index = getattr(const, 'port_index', None) or getattr(const, 'portname_indices', [])
+            locs = getattr(const, 'loc', None) or getattr(const, 'location', [])
+            iostds = getattr(const, 'iostd', None) or getattr(const, 'io_standard', [])
+
+
+            self.logger.debug(f'Processing PinConstraint: {portname}')
+            self.logger.debug(f'\tLocs are : {locs}')
+            self.logger.debug(f'\tIostds are : {iostds}')
+
+            for idx in range(len(locs)):
+                port_idx = f'[{port_index[idx]}]' if port_index else ''
+                full_portname = f'{portname}{port_idx}'
+
+                if locs[idx]:
+                    qsf_line = f'set_location_assignment {locs[idx]} -to {full_portname}\n'
+                    self.logger.debug(f'Generated QSF line: {qsf_line}')
+                    #user_const += f'set_location_assignment {locs[idx]} -to {full_portname}\n'
+                    user_const += qsf_line
+    
+                if iostds[idx]:
+                    qsf_line = f'set_instance_assignment -name IO_STANDARD \"{iostds[idx]}\" -to {full_portname}\n'
+                    self.logger.debug(f'Generated QSF line: {qsf_line}')
+                    #user_const += f'set_instance_assignment -name IO_STANDARD \"{iostds[idx]}\" -to {full_portname}\n'
+                    user_const += qsf_line
+
+        # Handle clock constraints
+        elif isinstance(const, (ClockConstraint, castro.ClkConstraint)):
+            print('DISCOVERED A CLOCK CONSTRAINT')
+            clk_name = getattr(const, 'name', getattr(const, 'clkname', None))
+            clk_port = getattr(const, 'port', getattr(const, 'portname', None))
+            clk_period = getattr(const, 'period', getattr(const, 'period_ns', None))
+
+            self.logger.debug(f'Processing ClockConstraint: {clk_name} -> {clk_port}')
+            if clk_port and clk_period:
+                if self.first_clock:
+                    user_const += f'create_clock -name {clk_name} -period {clk_period} [get_ports {{ {clk_port} }}]\n'
+                    self.first_clock = False
+                else: 
+                    user_const += f'create_clock -name {clk_name} -period {clk_period} -add [get_ports {{ {clk_port} }}]\n'
+
+        elif isinstance(const, (RawConstraint, castro.RawConstraint)):
+            self.logger.debug('Processing RawConstraint')
+            user_const += const.raw
+
+        # Extend this with other constraint types as needed (e.g. ClockGroupConstraint)
+
+        return user_const
+
+
+
+
+
+
+    @staticmethod
+    def format_clock_const(c):
+        """
+        Legacy formatting for ClockConstraint-style objects. Currently not used by the Quartus flow, but kept for compatibility.
+        """
+        if c.virtual_en:
+            return 'create_clock -period %4.3f -name %s -waveform {%4.3f ' \
+                   '%4.3f}\n' % (c.period_ns, c.clkname, c.waveform_min_ns,
+                                 c.waveform_max_ns)
+        elif c.port_en:
+            return 'create_clock -period %4.3f -name %s -waveform {%4.3f ' \
+                   '%4.3f} [get_ports {%s}]\n' % (c.period_ns, c.clkname,
+                                                  c.waveform_min_ns,
+                                                  c.waveform_max_ns, c.portname)
+        else:
+            return 'create_clock -period %4.3f -name %s -waveform {%4.3f ' \
+                   '%4.3f} [get_pins {%s}]\n' % (c.period_ns, c.clkname,
+                                                 c.waveform_min_ns,
+                                                 c.waveform_max_ns, c.portname)
+
+        @staticmethod
+        def format_gen_clock_const(c):
+            """
+            Legacy helper for create_generated_clock syntax (unused here).
+            """
+            return 'create_generated_clock -name %s -source [get_pins {%s}] ' \
+                '-divide_by %d [get_pins {%s}]\n' % (c.clkname, c.clksource,
+                                                        c.divide_by, c.pinname)
+
+        @staticmethod
+        def format_clock_group_const(c):
+            """
+            Legacy helper for grouping clocks (unused here).        
+            """
+            return 'set_clock_groups -%s -group [get_clocks %s] -group ' \
+                '[get_clocks %s]\n' % (c.clkdomaintype, c.clknamegrp1,
+                                        c.clknamegrp2)
+
+        @staticmethod
+        def format_input_delay_const(c):
+            """
+            Legacy helper for set_input_delay (unused here).
+            """
+            if c.add_delay_en:
+                return 'set_input_delay -clock [get_clocks %s] -%s -add_delay ' \
+                    '%4.3f [get_ports {%s}]\n' % (c.clkname, c.consttype,
+                                                    c.constdelay_ns, c.portname)
+            else:
+                return 'set_input_delay -clock [get_clocks %s] -%s %4.3f ' \
+                    '[get_ports {%s}]\n' % (c.clkname, c.consttype,
+                                            c.constdelay_ns, c.portname)
+
+        @staticmethod
+        def format_output_delay_const(c):
+            """
+            Legacy helper for set_output_delay (unused here).
+            """
+            if c.add_delay_en:
+                return 'set_output_delay -clock [get_clocks %s] -%s -add_delay ' \
+                    '%4.3f [get_ports {%s}]\n' % (c.clkname, c.consttype,
+                                                    c.constdelay_ns, c.portname)
+            else:
+                return 'set_output_delay -clock [get_clocks %s] -%s %4.3f ' \
+                    '[get_ports {%s}]\n' % (c.clkname, c.consttype,
+                                            c.constdelay_ns, c.portname)
+
+        @staticmethod
+        def format_max_delay_const(c):
+            """
+            Legacy stub for set_max_delay (unused).
+            """
+            return ' '
+        
+        @staticmethod
+        def format_min_delay_const(c):
+            """
+            Legacy stub for set_min_delay (unused).
+            """
+            return ' '
+
+        @staticmethod
+        def format_false_path_const(c):
+            """
+            Legacy stub for set_false_path (unused).
+            """
+            return ' '
+        
+        @staticmethod
+        def format_multi_cycle_const(c):
+            """
+            Legacy stub for set_multicycle_path (unused).
+            """
+            return ' '
+
+        @staticmethod
+        def format_const(attribute, val, port, index=None):
+            """
+            Legacy stub for generic port property formatting (unused).
+            """
+            return ' '
+        @staticmethod
+
+        def format_cfg_const(attribute, val):
+            """
+            Legacy stub for generic design property formatting (unused).
+            """
+            return ' '
+
+    def gen_yellowblock_tcl_cmds(self):
+        """
+        Ask each yellow-block peripheral to contribute extra Tcl commands.
+
+        This is the hook where per-board / per-block Quartus tweaks can be
+        injected, for example:
+          * Assigning additional I/O standards
+          * Adding debug cores
+          * Setting Quartus project options
+        """
+        self.logger.info('Extracting yellow block tcl commands'
+                         ' from peripherals')
+
+        for obj in self.periph_objs:
+            c = obj.gen_tcl_cmds()
+            if not c:
+                continue
+
+            for key, val in c.items():
+                if val is None:
+                    continue
+
+                if isinstance(val, str):
+                    cmds = val.splitlines()
+                else:
+                    cmds = val
+
+                for v in cmds:
+                    if not isinstance(v, str):
+                        continue
+                    v = v.strip()
+                    if not v:
+                        continue
+                    self.add_tcl_cmd(v, stage=key)
+
+    def gen_bd_tcl_cmds(self):
+        """
+        Block design generation is not needed for Quartus.
+
+        Vivado relies on a Tcl-generated block design; Quartus relies on HDL
+        + Qsys/Platform Designer (handled through soc_system.qip).
+        """
+
+        self.logger.info('No block design generation needed for Quartus.')
+        pass
+        
+        """
+        Allow each yellowblock to generate tcl commands specific to creating
+        a block design
+        """
+        #self.logger.info('Assembling the block design from yellow block peripherals')
+        #for obj in self.periph_objs:
+        #	c = obj.modify_bd(self.bd)
+
+        #self.add_tcl_cmd(self.bd.gen_tcl(), stage='create_bd')
+
+    def gen_yellowblock_custom_hdl(self):
+        """
+        Ask each yellow block to generate any custom HDL and add it to the
+        Quartus project.
+
+        The yellow block returns a dict mapping filenames -> HDL source text.
+        We:
+          * Write each file into compile_dir
+          * Call add_source() so Quartus sees it
+        """
+        self.logger.info('Generating yellow block custom hdl files')
+        for obj in self.periph_objs:
+            print('PERIPH OBJECT: ' + str(obj))
+            c = obj.gen_custom_hdl()
+            for key, val in c.items():
+                self.logger.debug(f'Wrote yellow block HDL file: {key}')
+                # create file and write the source string to it
+                f = open('%s/%s' %(self.compile_dir, key),"w")
+                f.write(val)
+                f.close()
+                # add the tcl command to add the source to the project
+                self.add_source('%s/%s' %(self.compile_dir, key), self.plat)
+
+
+    def gen_constraint_file(self, constraints):
+        """
+        Generate Quartus constraint files from CASPER constraint objects.
+
+        Outputs:
+            - user_const.qsf : pin assignments, IO standards, global settings
+            - user_const.sdc : timing constraints (clocks, etc.)
+
+        Behavior:
+            - Each constraint is converted to Tcl via get_tcl_const()
+            - Clock-related constraints → SDC
+            - All others → QSF
+
+        The generated files are written into:
+            <compile_dir>/myproj/
+
+        and registered with the Quartus project.
+
+        Also sets:
+            NUM_PARALLEL_PROCESSORS based on host CPU count.
+        """
+
+        os.makedirs(self.project_dir, exist_ok=True)
+        qsf_file = self.user_qsf
+        sdc_file = self.user_sdc
+        qsf_lines = ''
+        sdc_lines = ''
+        qip_lines = ''
+
+        # Example: set number of processors for Quartus
+        total_cores = os.cpu_count()
+        cpu_count = 1 if not(int(0.75*total_cores)) else int(0.75*total_cores) 
+        
+        qsf_lines += f'set_global_assignment -name NUM_PARALLEL_PROCESSORS {cpu_count}\n'
+
+        
+        # Go through each constraint and route it to QSF or SDC based on type
+        for constraint in constraints:
+            self.logger.info(f'Parsing constraint: {constraint}')
+            tcl_line = self.get_tcl_const(constraint)
+
+            if isinstance(constraint, (ClockConstraint, ClockGroupConstraint)) or \
+               constraint.__class__.__name__ in ['ClkConstraint', 'ClkGrpConstraint']:
+                self.logger.debug(f'  ? SDC constraint: {constraint}')
+                sdc_lines += tcl_line
+            else:
+                self.logger.debug(f'  ? QSF constraint: {constraint}')
+                qsf_lines += tcl_line
+
+       
+        # Write constraint files out
+        helpers.write_file(qsf_file, qsf_lines)
+        helpers.write_file(sdc_file, sdc_lines)
+
+        self.logger.info(f'Wrote constraint files:\n  QSF: {qsf_file}\n  SDC: {sdc_file}')
+
+        # Register with the Quartus project
+        self.add_const_file(qsf_file)
+        self.add_const_file(sdc_file)
+  
+    def add_dsp_ip_manifests(self):
+        """
+        Add Quartus DSP IP source manifests for any xps:ip blocks.
+
+        This replays the exact HDL file/library assignments generated during
+        gen_dsp_ip.py into the top-level Quartus project.
+        """
+        self.logger.info('Looking for Quartus DSP IP source manifests')
+        seen_manifests = set()
+
+        for obj in self.periph_objs:
+            tag = getattr(obj, 'tag', '')
+            if tag != 'xps:ip':
+                continue
+
+            # For Quartus, do NOT trust the old Vivado-style dspproj.srcs path.
+            # Instead, look for the manifest we now generate explicitly.
+            manifest_path = os.path.join(self.compile_dir, 'dspproj_sources.tcl')
+            manifest_path = os.path.abspath(manifest_path)
+
+            if not os.path.isfile(manifest_path):
+                self.logger.warning(f'DSP source manifest not found: {manifest_path}')
+                continue
+
+            if manifest_path in seen_manifests:
+                continue
+
+            self.logger.info(f'Adding DSP source manifest: {manifest_path}')
+            self.add_tcl_cmd(f'source "{manifest_path}"', stage='pre_synth')
+            seen_manifests.add(manifest_path)	
 
 class VitisBackend(ToolflowBackend):
     """
@@ -1772,13 +2817,13 @@ proc check_zero_critical {count mess} {
 }
 """
         self.add_tcl_cmd(check_zero_critical, stage='init')
-        puts_red = """
-proc puts_red {s} {
-  puts -nonewline "\033\[1;31m"; #RED
-  puts $s
-  puts -nonewline "\033\[0m";# Reset
-}
-"""
+        puts_red = r"""
+        proc puts_red {s} {
+          puts -nonewline "\033\[1;31m"; #RED
+          puts $s
+          puts -nonewline "\033\[0m"; # Reset
+        }
+        """
         self.add_tcl_cmd(puts_red, stage='init')
 
         self.add_tcl_cmd('puts "Starting tcl script"', stage='init')
@@ -1957,8 +3002,7 @@ proc puts_red {s} {
         # Don't go deeper than [glob-like] .../ip/*/*.xci
         # Vivado will match the above glob as .../ip/*/*/.../*/*.xci
         # These files may not be manually generated, since they should be generated by the parents
-        ip_regexp = os.path.join(self.compile_dir, "myproj/myproj.srcs/user_top-toolflow/ip/[^/]+/[^/]+\.xci")
-
+        ip_regexp = os.path.join(self.compile_dir, r"myproj/myproj.srcs/user_top-toolflow/ip/[^/]+/[^/]+\.xci")
         # add the upgrade_ip command to the tcl file if the yaml file requests it
         # Default to upgrading the IP
         if plat.conf.get('upgrade_ip', True):
@@ -2580,6 +3624,8 @@ proc puts_red {s} {
         helpers.write_file(constfile, user_const)
         self.logger.info('Finished writing constraints file: %s' % constfile)
         self.add_const_file(constfile)
+
+
 
 class ISEBackend(VivadoBackend):
     """
