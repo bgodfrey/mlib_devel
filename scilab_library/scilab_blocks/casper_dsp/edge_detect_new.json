@@ -1,0 +1,19 @@
+{
+    "parameters":
+    {
+        "keys":
+        [
+            "name",
+            "fullpath",
+            "tag",
+            "edge_type"
+        ],
+        "values":
+        [
+            "edge_detect_new",
+            "",
+            "dsp:edge_detect_new",
+            "rising"
+        ]
+    }
+}
