@@ -31,8 +31,10 @@ strings, as the masks write them. An unknown parameter is an error. Example:
                 {"name": "wreg", "type": "swreg"}],
      "links":  [["cnt.dout", "wreg.user_data_in"]]}
 
-A block is "name", "type" (the Xcos block, e.g. counter), optional "params" (as for `set`)
-and optional "at": [column, row] (default: placed in order, five to a row). A link is
+A block is "name", "type" (the Xcos block, e.g. counter) and optional "params" (as for `set`).
+Blocks are laid out by signal flow (sources on the left, sized by their real dimensions);
+"layout": "grid" in the description instead places them on a grid, in order, five to a row,
+or at "at": [column, row] where a block gives it. A link is
 "block.output_port" to "block.input_port", by the labels shown on the blocks. Each output
 can feed one input; add a split block for more.
 
@@ -224,6 +226,8 @@ def cmd_make(args):
         (sb, sp), (db, dp) = src.split('.', 1), dst.split('.', 1)
         lines.append("scs_m = casper_add_link(scs_m, %s, %s, %s, %s);"
                      % (sci_str(sb), sci_str(sp), sci_str(db), sci_str(dp)))
+    if spec.get('layout', 'flow') != 'grid':
+        lines.append("scs_m = casper_layout(scs_m);")
     lines.append("xcosDiagramToScilab(%s, scs_m);" % sci_str(out))
     lines.append("disp('wrote ' + %s);" % sci_str(out))
     env['PYTHON_GUI'] = os.path.join(MLIB, 'scilab_library', 'utils', 'headless_python')

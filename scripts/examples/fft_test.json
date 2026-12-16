@@ -1,0 +1,300 @@
+{
+ "blocks": [
+  {
+   "name": "de10nano",
+   "type": "de10nano"
+  },
+  {
+   "name": "c0",
+   "type": "counter",
+   "params": {
+    "counter_type": "Count Limited",
+    "n_bits": "18",
+    "count_to_val": "60",
+    "init_val": "0",
+    "step": "4"
+   }
+  },
+  {
+   "name": "c1",
+   "type": "counter",
+   "params": {
+    "counter_type": "Count Limited",
+    "n_bits": "18",
+    "count_to_val": "61",
+    "init_val": "1",
+    "step": "4"
+   }
+  },
+  {
+   "name": "c2",
+   "type": "counter",
+   "params": {
+    "counter_type": "Count Limited",
+    "n_bits": "18",
+    "count_to_val": "62",
+    "init_val": "2",
+    "step": "4"
+   }
+  },
+  {
+   "name": "c3",
+   "type": "counter",
+   "params": {
+    "counter_type": "Count Limited",
+    "n_bits": "18",
+    "count_to_val": "63",
+    "init_val": "3",
+    "step": "4"
+   }
+  },
+  {
+   "name": "c0s",
+   "type": "counter",
+   "params": {
+    "counter_type": "Count Limited",
+    "n_bits": "18",
+    "count_to_val": "60",
+    "init_val": "0",
+    "step": "4"
+   }
+  },
+  {
+   "name": "zero18",
+   "type": "constant",
+   "params": {
+    "const": "0",
+    "arith_type": "Unsigned",
+    "n_bits": "18",
+    "bin_pt": "0"
+   }
+  },
+  {
+   "name": "is0",
+   "type": "relational",
+   "params": {
+    "n_bits": "18",
+    "arith_type": "Unsigned",
+    "mode": "a=b",
+    "latency": "0"
+   }
+  },
+  {
+   "name": "shift0",
+   "type": "constant",
+   "params": {
+    "const": "0",
+    "arith_type": "Unsigned",
+    "n_bits": "6",
+    "bin_pt": "0"
+   }
+  },
+  {
+   "name": "fft0",
+   "type": "fft_wideband_real",
+   "params": {
+    "FFTSize": "6",
+    "n_inputs": "2",
+    "input_bit_width": "18"
+   }
+  },
+  {
+   "name": "snap_re0",
+   "type": "snapshot",
+   "params": {
+    "nsamples": "10",
+    "data_width": "32",
+    "in_width": "18"
+   }
+  },
+  {
+   "name": "one_we_re0",
+   "type": "constant",
+   "params": {
+    "const": "1",
+    "arith_type": "Unsigned",
+    "n_bits": "1",
+    "bin_pt": "0"
+   }
+  },
+  {
+   "name": "one_trig_re0",
+   "type": "constant",
+   "params": {
+    "const": "1",
+    "arith_type": "Unsigned",
+    "n_bits": "1",
+    "bin_pt": "0"
+   }
+  },
+  {
+   "name": "snap_im0",
+   "type": "snapshot",
+   "params": {
+    "nsamples": "10",
+    "data_width": "32",
+    "in_width": "18"
+   }
+  },
+  {
+   "name": "one_we_im0",
+   "type": "constant",
+   "params": {
+    "const": "1",
+    "arith_type": "Unsigned",
+    "n_bits": "1",
+    "bin_pt": "0"
+   }
+  },
+  {
+   "name": "one_trig_im0",
+   "type": "constant",
+   "params": {
+    "const": "1",
+    "arith_type": "Unsigned",
+    "n_bits": "1",
+    "bin_pt": "0"
+   }
+  },
+  {
+   "name": "snap_re1",
+   "type": "snapshot",
+   "params": {
+    "nsamples": "10",
+    "data_width": "32",
+    "in_width": "18"
+   }
+  },
+  {
+   "name": "one_we_re1",
+   "type": "constant",
+   "params": {
+    "const": "1",
+    "arith_type": "Unsigned",
+    "n_bits": "1",
+    "bin_pt": "0"
+   }
+  },
+  {
+   "name": "one_trig_re1",
+   "type": "constant",
+   "params": {
+    "const": "1",
+    "arith_type": "Unsigned",
+    "n_bits": "1",
+    "bin_pt": "0"
+   }
+  },
+  {
+   "name": "snap_im1",
+   "type": "snapshot",
+   "params": {
+    "nsamples": "10",
+    "data_width": "32",
+    "in_width": "18"
+   }
+  },
+  {
+   "name": "one_we_im1",
+   "type": "constant",
+   "params": {
+    "const": "1",
+    "arith_type": "Unsigned",
+    "n_bits": "1",
+    "bin_pt": "0"
+   }
+  },
+  {
+   "name": "one_trig_im1",
+   "type": "constant",
+   "params": {
+    "const": "1",
+    "arith_type": "Unsigned",
+    "n_bits": "1",
+    "bin_pt": "0"
+   }
+  }
+ ],
+ "links": [
+  [
+   "c0.dout",
+   "fft0.in0_0"
+  ],
+  [
+   "c1.dout",
+   "fft0.in0_1"
+  ],
+  [
+   "c2.dout",
+   "fft0.in0_2"
+  ],
+  [
+   "c3.dout",
+   "fft0.in0_3"
+  ],
+  [
+   "c0s.dout",
+   "is0.a"
+  ],
+  [
+   "zero18.out",
+   "is0.b"
+  ],
+  [
+   "is0.op",
+   "fft0.sync"
+  ],
+  [
+   "shift0.out",
+   "fft0.shift"
+  ],
+  [
+   "one_we_re0.out",
+   "snap_re0.we"
+  ],
+  [
+   "one_trig_re0.out",
+   "snap_re0.trig"
+  ],
+  [
+   "fft0.out0_0_re",
+   "snap_re0.din"
+  ],
+  [
+   "one_we_im0.out",
+   "snap_im0.we"
+  ],
+  [
+   "one_trig_im0.out",
+   "snap_im0.trig"
+  ],
+  [
+   "fft0.out0_0_im",
+   "snap_im0.din"
+  ],
+  [
+   "one_we_re1.out",
+   "snap_re1.we"
+  ],
+  [
+   "one_trig_re1.out",
+   "snap_re1.trig"
+  ],
+  [
+   "fft0.out0_1_re",
+   "snap_re1.din"
+  ],
+  [
+   "one_we_im1.out",
+   "snap_im1.we"
+  ],
+  [
+   "one_trig_im1.out",
+   "snap_im1.trig"
+  ],
+  [
+   "fft0.out0_1_im",
+   "snap_im1.din"
+  ]
+ ]
+}
