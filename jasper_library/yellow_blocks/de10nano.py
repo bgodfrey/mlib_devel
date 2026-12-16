@@ -33,7 +33,7 @@ class de10nano(YellowBlock):
         self.backend_name = 'quartus'
 
         # Clock frequency from YAML platform config
-        self.pl_clk_mhz = self.blk['pl_clk_rate']
+        self.pl_clk_mhz = float(self.blk['pl_clk_rate'])
         self.T_pl_clk_ns = 1.0/self.pl_clk_mhz*1000
 
         # Exported board-level signals that other YellowBlocks may request

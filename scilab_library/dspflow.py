@@ -11,6 +11,18 @@ from toolflow import Toolflow
 from toolflow import VivadoBackend
 from toolflow import QuartusBackend
 import dsp_blocks.dsp_block as dsp_block
+from dsp_blocks.quartus_library import quartus_library
+
+
+def quartus_source_path(path):
+    """Quartus Lite cannot parse the SystemVerilog casper_dsp library, so any file under
+    casper_dsp/rtl is replaced by the single Verilog-2005 copy of the whole library."""
+    if '/casper_dsp/rtl/' in path.replace(os.sep, '/'):
+        # located from this file, not $HDL_ROOT: gen_dsp_ip.py points that at the jasper
+        # sources again before the backend writes its Tcl
+        hdl_root = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'hdl_sources')
+        return os.path.join(hdl_root, quartus_library(hdl_root))
+    return path
 import verilog
 import castro
 
@@ -148,15 +160,23 @@ class DSPflow(Toolflow):
                 for source in obj.sources:
                     if os.path.isabs(source):
                         resolved = sorted(glob.glob(source))
-                        self.sources += resolved or [source]
                     else:
                         rooted = os.path.join(os.getenv('HDL_ROOT'), source)
-                        resolved = sorted(glob.glob(rooted))
-                        self.sources += resolved or [rooted]
+                        resolved = sorted(glob.glob(rooted)) or [rooted]
+                    for path in resolved or [source]:
+                        self._add_quartus_source(path)
             else:
                 self.sources += obj.sources
             self.ips += obj.ips
                     
+    def _add_quartus_source(self, path):
+        """Add one source file for a Quartus build. Quartus Lite cannot parse the
+        SystemVerilog casper_dsp library, so any file under casper_dsp/rtl is replaced
+        by the single Verilog-2005 copy of the whole library (added once)."""
+        path = quartus_source_path(path)
+        if path not in self.sources:
+            self.sources.append(path)
+
     def _top_suffix(self):
         """The Quartus flow names the wrapper <name>_ip; Vivado keeps <name>_core."""
         return 'ip' if self.plat.backend_target == 'quartus' else 'core'
@@ -516,6 +536,7 @@ class QuartusDSPBackend(QuartusBackend):
         seen_sources = set()
         for obj in self.periph_objs:
             for source in getattr(obj, 'sources', []):
+                source = quartus_source_path(source)
                 if source in seen_sources:
                     continue
                 seen_sources.add(source)

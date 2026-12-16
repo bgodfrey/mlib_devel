@@ -1,0 +1,4 @@
+#!/bin/bash
+# $PYTHON_GUI replacement: run_mask.sci calls "<this> <mask.py> --template T --target X --log D";
+# drop the mask.py and run the headless stand-in on the remaining arguments.
+exec python "$(dirname "$(readlink -f "$0")")/headless_mask.py" "${@:2}"
