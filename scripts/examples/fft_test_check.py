@@ -109,4 +109,6 @@ def selftest():
 
 
 if __name__ == '__main__':
-    selftest()
+    import sys
+    if '--selftest' in sys.argv:       # only when asked; exec() in IPython also sets __name__
+        selftest()
