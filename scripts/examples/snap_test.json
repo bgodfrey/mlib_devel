@@ -1,0 +1,8 @@
+{"blocks": [
+   {"name": "de10nano", "type": "de10nano"},
+   {"name": "cnt",  "type": "counter",  "params": {"n_bits": "32"}},
+   {"name": "one_we",   "type": "constant", "params": {"const": "1", "arith_type": "Unsigned", "n_bits": "1", "bin_pt": "0"}},
+   {"name": "one_trig", "type": "constant", "params": {"const": "1", "arith_type": "Unsigned", "n_bits": "1", "bin_pt": "0"}},
+   {"name": "snap", "type": "snapshot", "params": {"nsamples": "10", "data_width": "32", "in_width": "32"}}
+ ],
+ "links": [["cnt.dout", "snap.din"], ["one_we.out", "snap.we"], ["one_trig.out", "snap.trig"]]}

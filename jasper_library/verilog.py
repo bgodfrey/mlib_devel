@@ -1375,9 +1375,19 @@ class VerilogModule(object):
         declare signals
         """
         s = ''
+        # A signal that is also a module port is already declared by the port list.
+        # Redeclaring it in the body is illegal Verilog (Quartus rejects it; Vivado
+        # tolerates it), so those are skipped when the widths agree.
+        port_widths = {}
+        for blk_ports in self.ports.values():
+            for port in blk_ports.values():
+                port_widths[port.name] = getattr(port, 'width', 0)
         for block in list(sorted(self.signals.keys())):
             s += self.gen_cur_blk_comment(block, self.signals[block])
             for name, sig in sorted(self.signals[block].items()):
+                if name in port_widths and port_widths[name] == sig.width:
+                    logger.debug('Signal %s is already declared as a port'%name)
+                    continue
                 logger.debug('Writing verilog for signal %s'%name)
                 if hasattr(sig, 'attributes'):
                     s += '  '

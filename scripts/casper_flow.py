@@ -7,6 +7,7 @@ Run the CASPER Scilab flow from the command line, without the Xcos GUI.
     casper_flow.py set   DESIGN.zcos [--out F.zcos] BLOCK.PARAM=VALUE ...
                                                          set block parameters through the block's own
                                                          'set' path (ports are updated), headless
+    casper_flow.py make  SPEC.json [--out F.zcos]        create a design from a description
 
 The environment comes from <mlib_devel>/startsg.local (the same file startsg uses), so
 SCILAB_PATH, QUARTUS_PATH, HDL_ROOT and the other variables are as when you start the
@@ -22,6 +23,18 @@ those of the block's JSON template (scilab_blocks/casper_*/<block>.json); values
 strings, as the masks write them. An unknown parameter is an error. Example:
 
     casper_flow.py set design.zcos --out design_32.zcos counter.n_bits=32 fft0.FFTSize=6
+
+`make` reads a JSON description and writes a .zcos:
+
+    {"blocks": [{"name": "de10nano", "type": "de10nano"},
+                {"name": "cnt", "type": "counter", "params": {"n_bits": "32"}},
+                {"name": "wreg", "type": "swreg"}],
+     "links":  [["cnt.dout", "wreg.user_data_in"]]}
+
+A block is "name", "type" (the Xcos block, e.g. counter), optional "params" (as for `set`)
+and optional "at": [column, row] (default: placed in order, five to a row). A link is
+"block.output_port" to "block.input_port", by the labels shown on the blocks. Each output
+can feed one input; add a split block for more.
 
 Exit status is Scilab's: nonzero if the Scilab script raised an error.
 """
@@ -192,6 +205,31 @@ disp('saved ' + %s);
         os.unlink(spec_file)
 
 
+def cmd_make(args):
+    env = startsg_env(args.python_dir)
+    spec = json.load(open(args.spec))
+    out = os.path.abspath(args.out) if args.out else os.path.splitext(os.path.abspath(args.spec))[0] + '.zcos'
+    names = [b['name'] for b in spec['blocks']]
+    if len(set(names)) != len(names):
+        sys.exit('block names must be unique: %s' % sorted({n for n in names if names.count(n) > 1}))
+    lines = ["exec('scilab_library/scilab_blocks/utils/casper_diagram.sci', -1);",
+             "scs_m = scicos_diagram();",
+             "scs_m.props.title = %s;" % sci_str(os.path.splitext(os.path.basename(out))[0])]
+    for n, b in enumerate(spec['blocks']):
+        col, row = b.get('at', [n % 5, n // 5])
+        params = json.dumps(b['params']) if b.get('params') else ''
+        lines.append("scs_m = casper_add_block(scs_m, %s, %s, %s, %d, %d);"
+                     % (sci_str(b['type']), sci_str(b['name']), sci_str(params), 180 * col, -140 * row))
+    for src, dst in spec.get('links', []):
+        (sb, sp), (db, dp) = src.split('.', 1), dst.split('.', 1)
+        lines.append("scs_m = casper_add_link(scs_m, %s, %s, %s, %s);"
+                     % (sci_str(sb), sci_str(sp), sci_str(db), sci_str(dp)))
+    lines.append("xcosDiagramToScilab(%s, scs_m);" % sci_str(out))
+    lines.append("disp('wrote ' + %s);" % sci_str(out))
+    env['PYTHON_GUI'] = os.path.join(MLIB, 'scilab_library', 'utils', 'headless_python')
+    return run_scilab(wrap('\n'.join(lines)), env, timeout=args.timeout)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--python-dir', help='directory of the python the toolflow scripts should use')
@@ -208,6 +246,10 @@ def main():
     p.add_argument('--out', help='write here instead of changing the design in place')
     p.add_argument('assignments', nargs='+', metavar='BLOCK.PARAM=VALUE')
     p.set_defaults(func=cmd_set)
+    p = sub.add_parser('make', help='create a design from a JSON description')
+    p.add_argument('spec')
+    p.add_argument('--out', help='output .zcos (default: next to the spec)')
+    p.set_defaults(func=cmd_make)
     args = ap.parse_args()
     sys.exit(args.func(args))
 
