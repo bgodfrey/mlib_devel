@@ -140,6 +140,8 @@ def cmd_run(args):
 
 
 def cmd_build(args):
+    if args.seed is not None:
+        os.environ['CASPER_QUARTUS_SEED'] = str(args.seed)
     env = startsg_env(args.python_dir)
     design = os.path.abspath(args.design)
     if not os.path.isfile(design):
@@ -278,6 +280,8 @@ def main():
     p.set_defaults(func=cmd_run)
     p = sub.add_parser('build', help='build a design with jasper()')
     p.add_argument('design')
+    p.add_argument('--seed', type=int, help='Quartus fitter seed (placement differs per seed: a build that '
+                   'misses timing by a few ps can pass with another)')
     p.set_defaults(func=cmd_build)
     p = sub.add_parser('set', help='set block parameters headless')
     p.add_argument('design')

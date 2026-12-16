@@ -1812,6 +1812,11 @@ class QuartusBackend(ToolflowBackend):
         # fabric clock ended one path 6 ps short of hold at the slow -40C corner; fix them all.
         self.add_tcl_cmd('set_global_assignment -name OPTIMIZE_HOLD_TIMING "ALL PATHS"',
                          stage='init')
+        # Fitter seed: placement is seed dependent, so a design that misses timing by a few ps can
+        # pass with another one. Unset leaves Quartus's default (1).
+        seed = os.environ.get('CASPER_QUARTUS_SEED', '').strip()
+        if seed:
+            self.add_tcl_cmd('set_global_assignment -name SEED %d' % int(seed), stage='init')
         self.add_tcl_cmd(
             'set_global_assignment -name TOP_LEVEL_ENTITY top',
             stage='init'
@@ -2464,7 +2469,7 @@ class QuartusBackend(ToolflowBackend):
                 self.logger.debug(f'  ? QSF constraint: {constraint}')
                 qsf_lines += tcl_line
 
-       
+
         # Write constraint files out
         helpers.write_file(qsf_file, qsf_lines)
         helpers.write_file(sdc_file, sdc_lines)
