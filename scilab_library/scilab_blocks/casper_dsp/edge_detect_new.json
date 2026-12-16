@@ -1,15 +1,12 @@
 {
-    "parameters":
-    {
-        "keys":
-        [
+    "parameters": {
+        "keys": [
             "name",
             "fullpath",
             "tag",
             "edge_type"
         ],
-        "values":
-        [
+        "values": [
             "edge_detect_new",
             "",
             "dsp:edge_detect_new",

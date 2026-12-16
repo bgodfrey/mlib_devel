@@ -1,8 +1,6 @@
 {
-    "parameters":
-    {
-        "keys":
-        [
+    "parameters": {
+        "keys": [
             "name",
             "fullpath",
             "tag",
@@ -11,8 +9,7 @@
             "tone_bin",
             "amplitude"
         ],
-        "values":
-        [
+        "values": [
             "cos_lut",
             "",
             "dsp:cos_lut",

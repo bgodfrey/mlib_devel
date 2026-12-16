@@ -1,3 +1,9 @@
+// Write-pointer front end for a processor-readable RAM.
+//
+// The RAM itself lives in the AXI4-Lite slave the toolflow generates for this block (xml2vhdl, Intel
+// template asym_bram_tdp_intel): the processor reads it through the slave, and this module drives the
+// slave's other port. Every cycle with wr_en high stores wr_data at an auto-incrementing address
+// (circular, 2^ADDR_WIDTH words), so the RAM always holds the most recent 2^ADDR_WIDTH samples.
 module simple_bram_intel #(
     parameter DATA_WIDTH = 32,
     parameter ADDR_WIDTH = 10
@@ -7,29 +13,26 @@ module simple_bram_intel #(
     input                       wr_en,
     input  [DATA_WIDTH-1:0]     wr_data,
 
-    input                       rd_clk,
-    input  [ADDR_WIDTH-1:0]     rd_addr,
-    output reg [DATA_WIDTH-1:0] rd_data
+    output reg [ADDR_WIDTH-1:0] ram_addr,
+    output reg [DATA_WIDTH-1:0] ram_data,
+    output reg                  ram_we
 );
 
-    localparam DEPTH = (1 << ADDR_WIDTH);
-
-    reg [DATA_WIDTH-1:0] mem [0:DEPTH-1];
     reg [ADDR_WIDTH-1:0] wr_ptr;
 
-    // Write side: auto-increment circular buffer
     always @(posedge wr_clk) begin
         if (wr_rst) begin
-            wr_ptr <= {ADDR_WIDTH{1'b0}};
-        end else if (wr_en) begin
-            mem[wr_ptr] <= wr_data;
-            wr_ptr <= wr_ptr + 1'b1;
+            wr_ptr   <= {ADDR_WIDTH{1'b0}};
+            ram_addr <= {ADDR_WIDTH{1'b0}};
+            ram_data <= {DATA_WIDTH{1'b0}};
+            ram_we   <= 1'b0;
+        end else begin
+            ram_we   <= wr_en;
+            ram_addr <= wr_ptr;
+            ram_data <= wr_data;
+            if (wr_en)
+                wr_ptr <= wr_ptr + 1'b1;
         end
-    end
-
-    // Read side (AXI clock domain)
-    always @(posedge rd_clk) begin
-        rd_data <= mem[rd_addr];
     end
 
 endmodule

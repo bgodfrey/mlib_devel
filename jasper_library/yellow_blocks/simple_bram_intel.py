@@ -20,7 +20,8 @@ class simple_bram_intel(YellowBlock):
 		self.depth = 1 << self.addr_width
 		self.nbytes = self.depth * (self.data_width // 8)
 
-		self.memory_map = [Register('mem', mode='rw', offset=0, nbytes=self.nbytes, data_width=self.data_width, ram=True, default_val=0 )]
+		# the interconnect names a RAM's ports <block>_<block>_*, so the default register (named
+		# after the block) is used, as bram.py does
 	
 	def modify_top(self, top):
 		if not top.does_signal_exist('user_clk'):
@@ -35,7 +36,6 @@ class simple_bram_intel(YellowBlock):
 			self.unique_name,
 			mode='rw',
 			nbytes=self.nbytes,
-			memory_map=self.memory_map,
 			typecode=self.typecode,
 			data_width=self.data_width
 		)
@@ -50,10 +50,8 @@ class simple_bram_intel(YellowBlock):
 		inst.add_port('wr_en',   f'{self.fullname}_wr_en',   width=1, dir='in')
 		inst.add_port('wr_data', f'{self.fullname}_wr_data', width=self.data_width, dir='in')
 
-		inst.add_port('rd_clk',   'user_clk')
-		inst.add_port('rd_addr',  f'{self.unique_name}_mem_addr', width=self.addr_width, dir='in')
-		inst.add_port('rd_data', f'{self.unique_name}_mem_data_out', width=self.data_width, dir='out')		
-		
-		#inst.add_port('mem_wdata', f'{self.unique_name}_mem_data_in', width=self.data_width, dir='in')
-		#inst.add_port('mem_we',    f'{self.unique_name}_mem_we', width=1, dir='in')
-		#inst.add_port('mem_rdata', f'{self.unique_name}_mem_data_out', width=self.data_width, dir='out')
+		# the RAM is inside the AXI4-Lite slave; this block drives the slave's user port
+		# (<block>_<block>_addr / _data_in / _we), exactly as bram.py does
+		inst.add_port('ram_addr', f'{self.unique_name}_{self.unique_name}_addr',    width=self.addr_width, dir='out')
+		inst.add_port('ram_data', f'{self.unique_name}_{self.unique_name}_data_in', width=self.data_width, dir='out')
+		inst.add_port('ram_we',   f'{self.unique_name}_{self.unique_name}_we',      width=1, dir='out')

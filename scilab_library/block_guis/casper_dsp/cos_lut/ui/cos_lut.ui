@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>MainWindow</class>
+ <widget class="QMainWindow" name="MainWindow">
+  <property name="windowTitle"><string>Cosine LUT</string></property>
+  <widget class="QWidget" name="centralwidget">
+   <!-- Structural mirror of cos_lut_ui.py (see gen_new_block.py), not a full Designer file. -->
+    <widget class="QLabel" name="label_name"><property name="text"><string>Block name</string></property></widget>
+    <widget class="QLineEdit" name="name"/>
+    <widget class="QLabel" name="label_output_width"><property name="text"><string>Output bit width</string></property></widget>
+    <widget class="QLineEdit" name="output_width"/>
+    <widget class="QLabel" name="label_fft_length"><property name="text"><string>FFT length</string></property></widget>
+    <widget class="QLineEdit" name="fft_length"/>
+    <widget class="QLabel" name="label_tone_bin"><property name="text"><string>Tone bin</string></property></widget>
+    <widget class="QLineEdit" name="tone_bin"/>
+    <widget class="QLabel" name="label_amplitude"><property name="text"><string>Amplitude</string></property></widget>
+    <widget class="QLineEdit" name="amplitude"/>
+  </widget>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

@@ -4,12 +4,9 @@ from constraints import RawConstraint
 
 class ltc2308(YellowBlock):
     def initialize(self):
-        hdl_source = os.path.join(
-            os.getenv('MLIB_DEVEL_PATH'),
-            'scilab_library',
-            'hdl_sources',
-            'ltc2308'
-        )
+        if not getattr(self, 'hdl_root_scilab', None):
+            raise RuntimeError('HDL_ROOT_SCILAB is not set; cannot locate ltc2308 HDL sources')
+        hdl_source = os.path.join(self.hdl_root_scilab, 'ltc2308')
 
         self.add_source(os.path.join(hdl_source, 'adc_ltc2308_stream.v'))
         self.add_source(os.path.join(hdl_source, 'adc_ltc2308.v'))

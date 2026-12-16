@@ -12,7 +12,6 @@ module sine_lut #(
     output reg signed [OUTPUT_WIDTH-1:0] out
 );
 
-    localparam signed [31:0] MAX_ROM_AMPLITUDE = 32'sd32767;
     reg [31:0] sample_index;
     wire [31:0] phase1024 = (sample_index * TONE_BIN) & 32'd1023;
     wire [1:0] quadrant = phase1024[9:8];
@@ -289,8 +288,14 @@ module sine_lut #(
 
     always @* begin
         signed_rom_value = quadrant[1] ? -$signed({1'b0, rom_value}) : $signed({1'b0, rom_value});
+        // scale by AMPLITUDE / 2^15 with symmetric rounding (same as cos_lut). The original divided by
+        // 32767 combinationally: a 48-bit divider that fails timing at 50 MHz by tens of ns.
         scaled_value = signed_rom_value * AMPLITUDE;
-        clipped_value = scaled_value / MAX_ROM_AMPLITUDE;
+        if (scaled_value < 0) begin
+            clipped_value = -(((-scaled_value) + 48'sd16384) >>> 15);
+        end else begin
+            clipped_value = (scaled_value + 48'sd16384) >>> 15;
+        end
     end
 
     always @(posedge clk) begin

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>MainWindow</class>
+ <widget class="QMainWindow" name="MainWindow">
+  <property name="windowTitle"><string>LTC2308 ADC (DE10-Nano)</string></property>
+  <widget class="QWidget" name="centralwidget">
+   <!-- Structural mirror of ltc2308_ui.py (see gen_new_block.py), not a full Designer file. -->
+    <widget class="QLabel" name="label_name"><property name="text"><string>Block name</string></property></widget>
+    <widget class="QLineEdit" name="name"/>
+    <widget class="QLabel" name="label_sample_rate"><property name="text"><string>Sample rate (Hz)</string></property></widget>
+    <widget class="QLineEdit" name="sample_rate"/>
+    <widget class="QLabel" name="label_channel"><property name="text"><string>Channel (0 to 7)</string></property></widget>
+    <widget class="QLineEdit" name="channel"/>
+    <widget class="QLabel" name="label_fft_length"><property name="text"><string>FFT frame length</string></property></widget>
+    <widget class="QLineEdit" name="fft_length"/>
+    <widget class="QLabel" name="label_out_width"><property name="text"><string>Output width</string></property></widget>
+    <widget class="QLineEdit" name="out_width"/>
+  </widget>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

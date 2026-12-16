@@ -153,7 +153,41 @@ def cmd_build(args):
     if rc == 0 and ('Validation Failed' in text or 'Traceback (most recent call last)' in text):
         print('casper_flow: the build did not complete; see the messages above', file=sys.stderr)
         return 2
+    if rc == 0:
+        rc = check_timing(os.path.splitext(design)[0])
     return rc
+
+
+def check_timing(build_dir):
+    """Quartus builds a bitstream even when timing fails: read the summary and say so.
+
+    Returns 3 when a setup, hold, recovery or removal slack is negative, else 0. Nothing is checked
+    (and 0 returned) when there is no Quartus timing summary, e.g. a Vivado build.
+    """
+    import glob
+    summaries = glob.glob(os.path.join(build_dir, '**', '*.sta.summary'), recursive=True)
+    if not summaries:
+        return 0
+    bad = []
+    worst = {}
+    typ = None
+    for line in open(summaries[0]):
+        if line.startswith('Type'):
+            typ = line.split(':', 1)[1].strip()
+        elif line.startswith('Slack') and typ:
+            slack = float(line.split(':', 1)[1])
+            if 'Minimum Pulse Width' not in typ:
+                worst[typ] = slack
+                if slack < 0:
+                    bad.append((typ, slack))
+    if bad:
+        print('casper_flow: TIMING NOT MET (%s):' % os.path.relpath(summaries[0]), file=sys.stderr)
+        for typ, slack in bad:
+            print('  %8.3f ns  %s' % (slack, typ.replace('Slow 1100mV 100C Model ', '')[:100]), file=sys.stderr)
+        print('casper_flow: the bitstream was built but is not reliable at this clock', file=sys.stderr)
+        return 3
+    print('casper_flow: timing met; tightest slack %.3f ns' % min(worst.values()))
+    return 0
 
 
 def cmd_set(args):
