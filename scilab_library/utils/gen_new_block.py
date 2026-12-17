@@ -91,6 +91,16 @@ SPECS = {
         in_labels=['enable', 'rst_n'], out_labels=['sample_data', 'sample_valid', 'sample_sync'],
         in2='[1; 1]', out2="[strtod(p('out_width')); 1; 8]", out2_def='[16; 1; 8]',
     ),
+    'shot_ring': dict(
+        kind='dsp', title='Shot ring', fill='#ADD8E6', size=(9, 7),
+        desc=('Captures shots into a ring buffer that the processor drains while they are running: after a '
+              'rising edge of trig, the next "length" words (set by the processor) with we high.'),
+        params=[
+            ('addr_width', 'Ring depth (2^x words)', 'log2 of the ring depth in 32-bit words.', 'line', None, 16, ('int', 8, 16)),
+        ],
+        in_labels=['din', 'we', 'trig'], out_labels=['busy'],
+        in2='[32; 1; 1]', out2='1',
+    ),
 }
 
 

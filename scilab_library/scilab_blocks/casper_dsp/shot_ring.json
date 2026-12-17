@@ -1,0 +1,16 @@
+{
+    "parameters": {
+        "keys": [
+            "name",
+            "fullpath",
+            "tag",
+            "addr_width"
+        ],
+        "values": [
+            "shot_ring",
+            "",
+            "dsp:shot_ring",
+            16
+        ]
+    }
+}
