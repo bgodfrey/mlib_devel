@@ -101,6 +101,17 @@ SPECS = {
         in_labels=['din', 'we', 'trig'], out_labels=['busy'],
         in2='[32; 1; 1]', out2='1',
     ),
+    'ads127': dict(
+        kind='dsp', title='ADS127 receiver ADCs', fill='#FFC0CB', size=(9, 7),
+        desc=('The receiver board (2 x ADS127L18 + ADS127L14) on the DE10-Nano JP1 header: 17 words per '
+              'conversion (pixel 1..16, reference) with valid; first marks pixel 1; trig follows the TRIG pin.'),
+        params=[
+            ('status_byte', 'Status byte (0 or 1)', 'DP_STAT_EN of the converters.', 'line', None, 0, ('int', 0, 1)),
+            ('crc_byte', 'CRC byte (0 or 1)', 'DP_CRC_EN of the converters (not checked).', 'line', None, 0, ('int', 0, 1)),
+        ],
+        in_labels=[], out_labels=['data', 'valid', 'first', 'trig'],
+        in2='[]', out2='[32; 1; 1; 1]', out2_def='[32; 1; 1; 1]',
+    ),
 }
 
 

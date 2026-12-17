@@ -2223,6 +2223,15 @@ class QuartusBackend(ToolflowBackend):
             self.logger.debug('Processing RawConstraint')
             user_const += const.raw
 
+        elif isinstance(const, (ClockGroupConstraint, castro.ClkGrpConstraint)):
+            groups = [getattr(const, a, None) or getattr(const, b, None)
+                      for a, b in (('clock_name_group_1', 'clknamegrp1'), ('clock_name_group_2', 'clknamegrp2'))]
+            kind = getattr(const, 'clock_domain_relationship', None) or getattr(const, 'clkdomaintype', None)
+            if groups[0] and kind == 'asynchronous':
+                # one group only: cut that clock from every other one
+                user_const += 'set_clock_groups -asynchronous %s\n' % ' '.join(
+                    '-group [get_clocks {%s}]' % g for g in groups if g)
+
         # Extend this with other constraint types as needed (e.g. ClockGroupConstraint)
 
         return user_const

@@ -1,0 +1,18 @@
+{
+    "parameters": {
+        "keys": [
+            "name",
+            "fullpath",
+            "tag",
+            "status_byte",
+            "crc_byte"
+        ],
+        "values": [
+            "ads127",
+            "",
+            "dsp:ads127",
+            0,
+            0
+        ]
+    }
+}
